@@ -122,6 +122,14 @@ public sealed partial class ImmersiveView : UserControl
         WakeDock();
     }
 
+    /// <summary>窗口看不见时停掉背景动画和歌词绘制。</summary>
+    public void SetSuspended(bool suspended)
+    {
+        Lyrics.Suspended = suspended;
+        if (!IsOpen) return;
+        if (suspended) Fluid.Stop(); else Fluid.Start();
+    }
+
     public void Close()
     {
         Visibility = Visibility.Collapsed;

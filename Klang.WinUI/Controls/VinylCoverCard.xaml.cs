@@ -292,10 +292,20 @@ public sealed partial class VinylCoverCard : UserControl
 
     private void HookRendering()
     {
-        if (_renderingHooked) return;
+        if (_renderingHooked || _suspended) return;
         _renderingHooked = true;
         _lastSpectrumTick = DateTime.UtcNow;
         CompositionTarget.Rendering += OnRendering;   // 每个显示帧一次，跟刷新率走
+    }
+
+    private bool _suspended;
+
+    /// <summary>窗口看不见（托盘 / 最小化）时停掉频谱动画。</summary>
+    public void SetSuspended(bool suspended)
+    {
+        if (_suspended == suspended) return;
+        _suspended = suspended;
+        if (suspended) UnhookRendering(); else HookRendering();   // 没在播放时会自己落回去再停下
     }
 
     private void UnhookRendering()

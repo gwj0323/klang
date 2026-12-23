@@ -204,7 +204,7 @@ public sealed partial class TransportBar : UserControl
 
     public void UpdateEqBadge(string presetName)
     {
-        EqBadgeText.Text = string.IsNullOrWhiteSpace(presetName) ? L.T("音效") : presetName;
+        EqBadgeText.Text = string.IsNullOrWhiteSpace(presetName) ? L.T("音效") : L.T(presetName);
     }
 
     public void UpdateProgress(double currentSec, double totalSec)

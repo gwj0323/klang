@@ -573,9 +573,24 @@ public sealed partial class LyricsStageControl : UserControl
 
     // ================= 动画循环（只在有动画时运行） =================
 
+    private bool _suspended;
+
+    /// <summary>窗口看不见（托盘 / 最小化）时停止绘制；歌词进度照常跟着走，恢复时直接画到当前位置。</summary>
+    public bool Suspended
+    {
+        get => _suspended;
+        set
+        {
+            if (_suspended == value) return;
+            _suspended = value;
+            if (value) StopLoop();
+            else Rebuild(snap: true, keepScroll: _isUserScrolling);
+        }
+    }
+
     private void StartLoop()
     {
-        if (_looping) return;
+        if (_looping || _suspended) return;
         _looping = true;
         _lastFrame = _clock.Elapsed.TotalSeconds;
         _nextFrameAt = 0;   // 开始后的第一帧立即画

@@ -795,6 +795,8 @@
     "文件不存在，无法写入标签。": "The file doesn't exist, so tags can't be written.",
     "文件丢失": "File missing",
     "文件丢失，无法播放：": "File missing, can't play: ",
+    "文件打不开，无法播放：": "Can't open file: ",
+    "当前预设：{0}": "Current preset: {0}",
     "新增 {0} 首歌曲。": "{0} tracks added.",
     "新建": "New",
     "新建智能歌单": "New smart playlist",

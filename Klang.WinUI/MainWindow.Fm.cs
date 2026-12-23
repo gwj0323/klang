@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         int seq = _playSeq;
         bool fetched = await FmFetchMoreAsync();
         if (horizonPlayback.IsCancellationRequested || seq != _playSeq) return;
-        if (fetched && FmPickNext() is { } next) PlayTrack(next, horizonPlayback: horizonPlayback);
+        if (fetched && FmPickNext() is { } next) PlayTrack(next, horizonPlayback: horizonPlayback, skipOnFail: true);
         else
         {
             BottomTransportBar.UpdateLyricSnippet(L.T("私人 FM 暂时取不到新歌"));

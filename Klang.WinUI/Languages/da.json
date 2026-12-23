@@ -795,6 +795,8 @@
     "文件不存在，无法写入标签。": "Filen findes ikke, så tags kan ikke skrives.",
     "文件丢失": "Filen mangler",
     "文件丢失，无法播放：": "Filen mangler og kan ikke afspilles: ",
+    "文件打不开，无法播放：": "Filen kan ikke åbnes: ",
+    "当前预设：{0}": "Nuværende forudindstilling: {0}",
     "新增 {0} 首歌曲。": "{0} numre tilføjet.",
     "新建": "Ny",
     "新建智能歌单": "Ny smart afspilningsliste",

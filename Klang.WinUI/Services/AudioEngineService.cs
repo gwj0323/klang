@@ -67,6 +67,8 @@ public class AudioEngineService : IDisposable
 
     // DSP 状态持久与同步
     public string CurrentPreset { get; private set; } = "默认原声";
+    /// <summary>手动调过均衡器时的预设名。内部一律用中文原名（和其它预设一样），只在显示时翻译。</summary>
+    public const string CustomPreset = "自定义";
     public float[] EqGains { get; } = new float[5];
     public SpatialMode SpatialAudioMode { get; private set; } = SpatialMode.DolbyAtmos;
     public float VocalBalance { get; private set; } = 0.0f;
@@ -109,11 +111,16 @@ public class AudioEngineService : IDisposable
         };
     }
 
+    /// <summary>最近一次 <see cref="Play"/> 没能开始，而且是文件本身的问题（不存在、打不开）；输出设备出错不算。</summary>
+    public bool LastFileFailed { get; private set; }
+
     public void Play(string filePath, double segmentStart = 0, double segmentEnd = 0)
     {
+        LastFileFailed = false;
         // 云端歌曲边下边播时，最终的缓存文件还不存在，由 ProgressiveDownload 提供读取
         if (string.IsNullOrWhiteSpace(filePath) || (!File.Exists(filePath) && !Cloud.ProgressiveDownload.IsActive(filePath)))
         {
+            LastFileFailed = true;
             return;
         }
 
@@ -150,15 +157,18 @@ public class AudioEngineService : IDisposable
         catch (Exception)
         {
             // 回退到标准 AudioFileReader
+            WaveStream? fallback = null;
             try
             {
                 DisposeCurrent();
-                StartPipeline(new AudioFileReader(filePath));
+                fallback = new AudioFileReader(filePath);
+                StartPipeline(fallback);
             }
             catch (Exception ex)
             {
                 DisposeCurrent();
-                System.Diagnostics.Debug.WriteLine($"Audio play error: {ex.Message}");
+                LastFileFailed = fallback == null;   // 解码器都打不开 = 文件的问题；打开了却没播出来 = 输出设备的问题
+                App.LogError("Audio play", $"{Path.GetExtension(filePath)}: {ex.Message}");
             }
         }
     }
@@ -937,7 +947,10 @@ public class AudioEngineService : IDisposable
         OutputDeviceId = string.IsNullOrEmpty(state.SelectedDeviceId) ? "default" : state.SelectedDeviceId;
         ReplayGainEnabled = state.ReplayGainEnabled;
 
-        CurrentPreset = string.IsNullOrWhiteSpace(state.SoundProfile) ? "默认原声" : state.SoundProfile;
+        // 旧版在英文 / 丹麦语界面下把“自定义”存成了译文：认不出的名字都当作自定义，增益本身一直存着
+        CurrentPreset = string.IsNullOrWhiteSpace(state.SoundProfile) ? "默认原声"
+            : state.SoundProfile is "默认原声" or "流行人声" or "低音增强" or "清澈高音" or "现场空间" ? state.SoundProfile
+            : CustomPreset;
         for (int i = 0; i < 5; i++) EqGains[i] = state.EqGainsDb[i];
         if (Enum.TryParse<SpatialMode>(state.SpatialMode, out var mode)) SpatialAudioMode = mode;
         VocalBalance = Math.Clamp(state.VocalBalance, -1f, 1f);
@@ -983,7 +996,7 @@ public class AudioEngineService : IDisposable
         {
             EqGains[i] = gains[i];
         }
-        CurrentPreset = L.T("自定义");
+        CurrentPreset = CustomPreset;
         _dspProvider?.Processor.SetGains(EqGains);
     }
 
@@ -1019,7 +1032,7 @@ public class AudioEngineService : IDisposable
 
     private void ApplyDspSettingsTo(NordicDspProcessor processor)
     {
-        if (CurrentPreset != "自定义")
+        if (CurrentPreset != CustomPreset)
         {
             processor.ApplyPreset(CurrentPreset);
         }
@@ -1038,6 +1051,7 @@ public class AudioEngineService : IDisposable
 
     public void Dispose()
     {
+        _deviceCheckTimer?.Stop();
         Stop();
     }
 }

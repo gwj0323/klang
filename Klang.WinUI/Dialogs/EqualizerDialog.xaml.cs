@@ -47,7 +47,7 @@ public sealed partial class EqualizerDialog : ContentDialog
         var eng = AudioEngineService.Instance;
 
         // 1. 预设
-        CurrentPresetLabel.Text = $"当前预设：{eng.CurrentPreset}";
+        CurrentPresetLabel.Text = L.F("当前预设：{0}", L.T(eng.CurrentPreset));
         UpdatePresetButtonStyles(eng.CurrentPreset);
 
         // 2. 5 段 EQ
@@ -139,8 +139,8 @@ public sealed partial class EqualizerDialog : ContentDialog
         Val3600Hz.Text = $"{g3:+0.0;-0.0;0.0} dB";
         Val12000Hz.Text = $"{g4:+0.0;-0.0;0.0} dB";
 
-        CurrentPresetLabel.Text = "当前预设：自定义";
-        UpdatePresetButtonStyles("自定义");
+        CurrentPresetLabel.Text = L.F("当前预设：{0}", L.T(AudioEngineService.CustomPreset));
+        UpdatePresetButtonStyles(AudioEngineService.CustomPreset);
 
         AudioEngineService.Instance.SetEqGains(new[] { g0, g1, g2, g3, g4 });
     }
