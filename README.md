@@ -238,7 +238,7 @@ pyinstaller Klang.spec --noconfirm
         <img src="https://github.com/Bigcheese233.png?size=200" width="88" height="88" alt="Bigcheese233" /><br />
         <sub><b>Bigcheese233</b></sub>
       </a><br />
-      <sub>任务栏播放条 <a href="https://github.com/gwj0323/klang/pull/19">#19</a></sub>
+      <sub>任务栏播放条，游戏联动播放 <a href="https://github.com/gwj0323/klang/pull/19">#19</a></sub>
     </td>
     <td align="center" valign="top" width="150">
       <a href="https://github.com/claude">
