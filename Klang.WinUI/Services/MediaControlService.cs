@@ -73,37 +73,52 @@ public sealed class MediaControlService : IDisposable
         _dispatcher?.SafeEnqueue(() => SeekRequested?.Invoke(sec));
     }
 
-    public void UpdateTrack(TrackItem? track)
+    private int _trackSeq;
+
+    /// <summary>把歌名、歌手、专辑和封面交给系统：媒体浮层、锁屏，以及读取系统播放信息的第三方软件都用它。</summary>
+    public async void UpdateTrack(TrackItem? track)
     {
         if (_smtc == null) return;
+        int seq = ++_trackSeq;
         try
         {
-            var updater = _smtc.DisplayUpdater;
             if (track == null)
             {
-                updater.ClearAll();
-                updater.Update();
+                _smtc.DisplayUpdater.ClearAll();
+                _smtc.DisplayUpdater.Update();
                 _smtc.PlaybackStatus = MediaPlaybackStatus.Closed;
                 return;
             }
 
+            var cover = await LoadCoverAsync(track.CoverPath);
+            if (seq != _trackSeq || _smtc == null) return;   // 读封面时又换了歌，或者正在退出
+
+            var updater = _smtc.DisplayUpdater;
             updater.Type = MediaPlaybackType.Music;
             updater.MusicProperties.Title = track.Title;
             updater.MusicProperties.Artist = track.Artist;
             updater.MusicProperties.AlbumTitle = track.Album;
-            if (!string.IsNullOrEmpty(track.CoverPath) && System.IO.File.Exists(track.CoverPath))
-            {
-                updater.Thumbnail = RandomAccessStreamReference.CreateFromUri(new Uri(track.CoverPath));
-            }
-            else
-            {
-                updater.Thumbnail = null;
-            }
+            updater.Thumbnail = cover;
             updater.Update();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"SMTC update track failed: {ex.Message}");
+            App.LogError("SMTC track", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 封面必须作为文件对象交给系统。RandomAccessStreamReference.CreateFromUri 只认 http、ms-appx 这类地址，
+    /// 给它本地路径（file://）不会报错，但系统读不出图片，浮层里的封面就是空的。
+    /// </summary>
+    private static async System.Threading.Tasks.Task<RandomAccessStreamReference?> LoadCoverAsync(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return null;
+        try { return RandomAccessStreamReference.CreateFromFile(await StorageFile.GetFileFromPathAsync(path)); }
+        catch (Exception ex)
+        {
+            App.LogError("SMTC cover", ex.Message);   // 没有封面也要照常显示歌名
+            return null;
         }
     }
 
