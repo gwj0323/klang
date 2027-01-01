@@ -84,14 +84,33 @@ public sealed partial class LyricsStageControl : UserControl
         public float TargetFactor = 1f;
         public float Opacity;         // 当前透明度（动画值）
         public float TargetOpacity;
-        public Tween FT = new(), OT = new();   // 字号倍率 / 透明度的过渡曲线
+        public double VF, VO, VB;              // 缩放 / 透明度 / 模糊当前的变化速度（和纵向位置用同一条弹簧曲线）
+        public double AY, AF, AO, AB;          // 此刻正朝着的目标：轮到这一行动之前仍是上一次的目标，所以没走完的动作会接着走，不会原地停住
+        public double GY, GF, GO, GB;          // 弹簧真正追的点：它自己平滑地移向目标，让加速度也从零升起来
         public float TargetBlur, Blur;         // 景深模糊（高斯模糊标准差，DIP）
-        public Tween BT = new();
         public Tween LT = new();               // 逐字上移：这一行唱完离开当前句后，整行从“抬起”回落到原位
         public double StartAt;        // 错峰：到这个时刻才开始朝目标动
         public double DrawTop, DrawBlock;   // 最近一次绘制的屏幕位置（点击命中用）
         public int[]? WordStart;            // 逐字：每个字在整行文字里的起始字符位置（最后一项 = 总长度）
         public Windows.Foundation.Rect[][]? WordRects;   // 逐字：每个字在排版里占的矩形（可能跨行，所以是数组）
+        public BlurredText? Blurred;       // 景深模糊用的、录好的这一行文字
+    }
+
+    /// <summary>
+    /// 一行模糊歌词的绘图对象：文字只录一次，之后每帧只改模糊度和透明度，位置和缩放交给绘制时的变换。
+    /// 以前每行每帧都新建一套，每秒上千个待回收的对象，大约每 0.2 秒触发一次完整垃圾回收，界面线程停几毫秒就掉一帧。
+    /// </summary>
+    private sealed class BlurredText : IDisposable
+    {
+        public required CanvasCommandList Text;
+        public required GaussianBlurEffect Blur;
+        public required OpacityEffect Fade;
+        public required CanvasTextLayout Main;   // 以下是录制时的条件，变了就要重录
+        public CanvasTextLayout? Sub;
+        public Color Color;
+        public float X0, Factor;
+
+        public void Dispose() { Fade.Dispose(); Blur.Dispose(); Text.Dispose(); }
     }
 
     /// <summary>
@@ -128,10 +147,6 @@ public sealed partial class LyricsStageControl : UserControl
             return From * h0 + vT * h1 + To * h5;
         }
     }
-
-    // 放大 / 缩小和明暗变化的时长（秒）
-    private const double ScaleDuration = 0.62;
-    private const double FadeDuration = 0.5;
 
     private readonly List<Row> _rows = new();
     private int _active = -1;
@@ -236,8 +251,8 @@ public sealed partial class LyricsStageControl : UserControl
         _hover = -1;
         _resumeTimer.Stop();
         ResumeCenterBtn.Visibility = Visibility.Collapsed;
-        _rows.Clear();
         ClearLayouts();
+        _rows.Clear();
     }
 
     public void LoadLyrics(string? audioFilePath)
@@ -411,6 +426,7 @@ public sealed partial class LyricsStageControl : UserControl
         foreach (var l in _subCache.Values) l.Dispose();
         _layoutCache.Clear();
         _subCache.Clear();
+        foreach (var r in _rows) { r.Blurred?.Dispose(); r.Blurred = null; }
     }
 
     private static string? LocaleFor(string text)
@@ -484,10 +500,10 @@ public sealed partial class LyricsStageControl : UserControl
     /// 按当前高亮句重新算每一行的目标字号 / 透明度 / 位置。
     /// snap = true 直接到位（载入 / 改字号 / 改宽度）；否则从当前状态出发，离当前句越远的行越晚开始动（错峰）。
     /// </summary>
-    private void Rebuild(bool snap, bool keepScroll = false)
+    private void Rebuild(bool snap, bool keepScroll = false, bool relayout = true)
     {
         if (_rows.Count == 0) { RequestRender(); return; }
-        if (snap) { ClearLayouts(); foreach (var r in _rows) r.WordRects = null; }
+        if (snap && relayout) { ClearLayouts(); foreach (var r in _rows) r.WordRects = null; }
 
         var dev = CanvasDevice.GetSharedDevice();
         int center = _active >= 0 ? _active : 0;
@@ -530,10 +546,10 @@ public sealed partial class LyricsStageControl : UserControl
                 row.VY = 0;
                 row.Factor = row.TargetFactor;
                 row.Opacity = row.TargetOpacity;
-                row.FT.Snap(row.TargetFactor);
-                row.OT.Snap(row.TargetOpacity);
                 row.Blur = row.TargetBlur;
-                row.BT.Snap(row.TargetBlur);
+                row.VF = row.VO = row.VB = 0;
+                row.AY = row.GY = row.TargetY; row.AF = row.GF = row.TargetFactor;
+                row.AO = row.GO = row.TargetOpacity; row.AB = row.GB = row.TargetBlur;
                 row.LT.Snap(0);
                 row.StartAt = 0;
             }
@@ -546,21 +562,23 @@ public sealed partial class LyricsStageControl : UserControl
                     ? StaggerSeconds * (k + 0.6 * k * (1 - k / (MaxStaggerRows + 1.0)))
                     : StaggerSeconds * 0.5 * k;
                 row.StartAt = keepScroll ? now : now + delay * 0.7;
-                if (Math.Abs(row.FT.To - row.TargetFactor) > 1e-5) row.FT.Retarget(row.TargetFactor, now, row.StartAt, ScaleDuration);
-                if (Math.Abs(row.OT.To - row.TargetOpacity) > 1e-5) row.OT.Retarget(row.TargetOpacity, now, row.StartAt, FadeDuration);
-                if (Math.Abs(row.BT.To - row.TargetBlur) > 1e-4) row.BT.Retarget(row.TargetBlur, now, row.StartAt, ScaleDuration);
             }
         }
-        if (!snap && !keepScroll) { _omega = 11.0; _zeta = 0.8; }   // 自动换句：轻微欠阻尼，到位时有一点点回弹
+        if (!snap && !keepScroll) { _omega = 12.0; _zeta = 0.95; _ease = 18.0; }   // 自动换句：约 0.6 秒到位，没有回弹
 
         if (snap) RequestRender();
         else StartLoop();
     }
 
-    // 位置用临界阻尼弹簧：起步速度为 0（缓入）、到位时速度也趋于 0（缓出），整个过程加速度连续，
-    // 不会像“指数缓出”那样第一帧就以最大速度冲出去（那一下就是轻微的抽动）。
-    private double _omega = 11.0;
-    private double _zeta = 0.8;     // 阻尼比：1 = 临界阻尼（无回弹），<1 = 到位时轻微回弹
+    // 位置、缩放、明暗、模糊用同一条弹簧曲线，同时开始、同时到位：一次换句看起来是一个完整的动作。
+    // 以前位置用弹簧、缩放用另一条起步很慢的曲线：滚动走完七成时放大才完成一成多，
+    // 看上去就是先滚过去、顿一下、再放大；回弹明显时还会再多顿一下。
+    //
+    // 弹簧不直接追目标，而是追一个平滑移向目标的点：只用弹簧时，起步那一刻加速度就是最大的，
+    // 每次换句开头都像被拽了一下；这样加速度从零升起，起步柔和，收尾缓慢。
+    private double _omega = 12.0;
+    private double _zeta = 0.95;    // 阻尼比：1 = 无回弹，越小回弹越明显
+    private double _ease = 18.0;    // 追踪点移向目标的快慢，越小起步越柔；0 = 直接追目标（滚轮要跟手）
 
     /// <summary>弹簧的解析解（任意阻尼比、任何帧间隔下都稳定）。</summary>
     private static void Spring(ref double x, ref double v, double target, double omega, double zeta, double dt)
@@ -594,7 +612,7 @@ public sealed partial class LyricsStageControl : UserControl
 
     private bool _suspended;
 
-    /// <summary>窗口看不见（托盘 / 最小化）时停止绘制；歌词进度照常跟着走，恢复时直接画到当前位置。</summary>
+    /// <summary>看不见（托盘 / 最小化 / 被沉浸界面盖住）时停止绘制；歌词进度照常跟着走，恢复时直接画到当前位置。</summary>
     public bool Suspended
     {
         get => _suspended;
@@ -603,7 +621,7 @@ public sealed partial class LyricsStageControl : UserControl
             if (_suspended == value) return;
             _suspended = value;
             if (value) StopLoop();
-            else Rebuild(snap: true, keepScroll: _isUserScrolling);
+            else Rebuild(snap: true, keepScroll: _isUserScrolling, relayout: false);   // 字号、宽度、歌词变化时已经重排过，这里不用再排
         }
     }
 
@@ -686,26 +704,42 @@ public sealed partial class LyricsStageControl : UserControl
         double dt = Math.Min(0.05, now - _lastFrame);
         _lastFrame = now;
 
-        // 位置用弹簧（跟手、可随时改目标）；字号和透明度用五次曲线过渡（起步柔和，不会“猛地一放大”）
         bool moving = false;
 
         // 帧间隔不稳定时（掉帧）切成固定小步，避免一帧大跳
         int steps = Math.Max(1, (int)Math.Ceiling(dt / (1.0 / 120)));
         double h = dt / steps;
+        double ease = _ease > 0 ? 1 - Math.Exp(-_ease * h) : 1;
 
         foreach (var r in _rows)
         {
-            r.Factor = (float)r.FT.Eval(now, out _);
-            r.Opacity = (float)r.OT.Eval(now, out _);
-            r.Blur = (float)r.BT.Eval(now, out _);
-            if (!r.FT.Done(now) || !r.OT.Done(now) || !r.BT.Done(now) || !r.LT.Done(now)) moving = true;
+            if (!r.LT.Done(now)) moving = true;
+            if (now < r.StartAt) moving = true;
+            else { r.AY = r.TargetY; r.AF = r.TargetFactor; r.AO = r.TargetOpacity; r.AB = r.TargetBlur; }
 
-            if (now < r.StartAt) { moving = true; continue; }
-
-            double y = r.Y, vy = r.VY;
-            for (int s = 0; s < steps; s++) Spring(ref y, ref vy, r.TargetY, _omega, _zeta, h);
-            r.Y = y; r.VY = vy;
-            if (Math.Abs(r.TargetY - r.Y) < 0.05 && Math.Abs(r.VY) < 1.0) { r.Y = r.TargetY; r.VY = 0; } else moving = true;
+            double y = r.Y, vy = r.VY, f = r.Factor, o = r.Opacity, b = r.Blur;
+            for (int s = 0; s < steps; s++)
+            {
+                r.GY += (r.AY - r.GY) * ease; r.GF += (r.AF - r.GF) * ease;
+                r.GO += (r.AO - r.GO) * ease; r.GB += (r.AB - r.GB) * ease;
+                Spring(ref y, ref vy, r.GY, _omega, _zeta, h);
+                Spring(ref f, ref r.VF, r.GF, _omega, _zeta, h);
+                Spring(ref o, ref r.VO, r.GO, _omega, _zeta, h);
+                Spring(ref b, ref r.VB, r.GB, _omega, _zeta, h);
+            }
+            // 都足够接近、也几乎不动了，才一起落定
+            if (Math.Abs(r.AY - y) < 0.05 && Math.Abs(vy) < 1.0 && Math.Abs(r.AF - f) < 0.0005 && Math.Abs(r.VF) < 0.01
+                && Math.Abs(r.AO - o) < 0.004 && Math.Abs(r.VO) < 0.05 && Math.Abs(r.AB - b) < 0.02 && Math.Abs(r.VB) < 0.2
+                && Math.Abs(r.AY - r.GY) < 0.05)
+            {
+                r.Y = r.GY = r.AY; r.Factor = (float)(r.GF = r.AF); r.Opacity = (float)(r.GO = r.AO); r.Blur = (float)(r.GB = r.AB);
+                r.VY = r.VF = r.VO = r.VB = 0;
+            }
+            else
+            {
+                r.Y = y; r.VY = vy; r.Factor = (float)f; r.Opacity = (float)o; r.Blur = (float)Math.Max(0, b);
+                moving = true;
+            }
         }
 
         RenderFrame();
@@ -857,7 +891,11 @@ public sealed partial class LyricsStageControl : UserControl
             double y = Math.Abs(row.Y - row.TargetY) < 1e-6 ? Math.Round(row.Y * dpi) / dpi : row.Y;
             row.DrawTop = y;
             row.DrawBlock = row.Block;
-            if (y + row.Block < -40 || y > viewH + 40) continue;   // 屏幕外的不画
+            if (y + row.Block < -40 || y > viewH + 40)   // 屏幕外的不画
+            {
+                row.Blurred?.Dispose(); row.Blurred = null;
+                continue;
+            }
 
             bool active = i == _active;
             float tf = row.TargetFactor;       // 排版用目标倍率（固定档位，有缓存）
@@ -888,7 +926,17 @@ public sealed partial class LyricsStageControl : UserControl
             float x0 = AlignLeft ? 0f : -layoutW / 2f;
 
             float blur = row.Blur;
-            if (blur > 0.05f)
+            if (blur > ReuseBlurFrom && !active && row.LT.Done(_clock.Elapsed.TotalSeconds))
+            {
+                if (Trace) _trBlurRows++;
+                var bt = BlurredFor(dev, row, main, sub, x0, f);
+                bt.Blur.BlurAmount = blur / f;   // 模糊在缩放之前做，除以倍率后屏幕上的模糊程度不变
+                bt.Fade.Opacity = op;
+                ds.Transform = rowTransform;
+                ds.DrawImage(bt.Fade);
+                ds.Transform = saved;
+            }
+            else if (blur > 0.05f)
             {
                 if (Trace) _trBlurRows++;
                 // 景深模糊：把这一行先录进命令列表，再整体做高斯模糊（GPU 上完成）
@@ -915,6 +963,29 @@ public sealed partial class LyricsStageControl : UserControl
                 ds.Transform = saved;
             }
         }
+    }
+
+    /// <summary>模糊到这个程度（DIP）以上才用录好的文字：再清晰的话，缩放录好的文字会比直接画略软，看得出切换。</summary>
+    private const float ReuseBlurFrom = 0.5f;
+
+    private BlurredText BlurredFor(CanvasDevice dev, Row row, CanvasTextLayout main, CanvasTextLayout? sub, float x0, float f)
+    {
+        // 副行的间距和倍率有关，倍率差得多了才重录（0.03 以内位置差不到 0.1 像素）
+        if (row.Blurred is { } b && b.Main == main && b.Sub == sub && b.Color == _primary && b.X0 == x0 && Math.Abs(b.Factor - f) < 0.03f) return b;
+        row.Blurred?.Dispose();
+
+        var cl = new CanvasCommandList(dev);
+        using (var cds = cl.CreateDrawingSession())
+        {
+            cds.TextAntialiasing = CanvasTextAntialiasing.Grayscale;
+            DrawRowText(cds, row, main, sub, false, x0, 1f, f);
+        }
+        var blur = new GaussianBlurEffect { Source = cl, BorderMode = EffectBorderMode.Soft, Optimization = EffectOptimization.Speed };
+        return row.Blurred = new BlurredText
+        {
+            Text = cl, Blur = blur, Fade = new OpacityEffect { Source = blur },
+            Main = main, Sub = sub, Color = _primary, X0 = x0, Factor = f
+        };
     }
 
     /// <summary>画一行的主歌词与副行（坐标系已经变换到这一行的排版原点）。</summary>
@@ -1090,12 +1161,12 @@ public sealed partial class LyricsStageControl : UserControl
 
         _scrollTarget = Math.Clamp(_scrollTarget + delta * 0.9, tMin, tMax);
         double now = _clock.Elapsed.TotalSeconds;
-        _omega = 20.0; _zeta = 1.0;   // 滚轮要跟手，弹簧硬一点，不回弹
+        _omega = 20.0; _zeta = 1.0; _ease = 0;   // 滚轮要跟手，弹簧硬一点，不回弹
         foreach (var r in _rows)
         {
             r.TargetY = SnapY(_scrollTarget + r.Top); r.StartAt = now;
             // 手动滚动时要看清每一行：模糊很快退掉
-            if (r.BT.To > 0) { r.TargetBlur = 0; r.BT.Retarget(0, now, now, 0.25); }
+            r.TargetBlur = 0;
         }
         StartLoop();
         e.Handled = true;

@@ -562,11 +562,14 @@ public sealed partial class MainWindow : Window
             || AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
         if (hidden == _windowHidden) return;
         _windowHidden = hidden;
-        StageLyricsControl.Suspended = hidden;
+        UpdateStageLyricsSuspended();
         StageCoverCard.SetSuspended(hidden);
         ImmersiveLayer.SetSuspended(hidden);
         ApplyDynamicCover();
     }
+
+    /// <summary>主界面歌词被沉浸界面盖住时也停掉，免得和沉浸界面的歌词同时画、互相拖慢。</summary>
+    private void UpdateStageLyricsSuspended() => StageLyricsControl.Suspended = _windowHidden || ImmersiveLayer.IsOpen;
 
     private void SaveWindowAndAudioState()
     {
@@ -2551,6 +2554,7 @@ public sealed partial class MainWindow : Window
         ImmersiveLayer.LyricFontSize = Math.Min(StageLyricsControl.LyricFontSize + 6, 40);
         ImmersiveLayer.SubMode = State.LyricSubMode;
         ImmersiveLayer.Open();
+        UpdateStageLyricsSuspended();
         SyncImmersive();
         ApplyDynamicCover();
         if (AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
@@ -2570,6 +2574,7 @@ public sealed partial class MainWindow : Window
         bool fly = ImmersiveLayer.IsOpen && StageCoverVisible && PrepareCoverAnimation("fromImmersive", ImmersiveLayer.CoverTarget);
 
         ImmersiveLayer.Close();
+        UpdateStageLyricsSuspended();
         ApplyDynamicCover();
         ShowPendingUpdate();   // 沉浸模式期间发现的新版本，退出后再提示
         if (_immersiveSetFullscreen)
