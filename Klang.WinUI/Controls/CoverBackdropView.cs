@@ -58,11 +58,9 @@ public sealed class CoverBackdropView : Grid
         if (enabled) { _ = RenderAsync(animate: true); return; }
         _seq++;
         StopFade();
-        _panel.SwapChain = null;
-        _chain?.Dispose();
+        ReleaseChain();
         _from?.Dispose();
         _to?.Dispose();
-        _chain = null;
         _from = _to = null;
         _toPixels = null;
         _t = 1;
@@ -169,10 +167,20 @@ public sealed class CoverBackdropView : Grid
         Draw();
     }
 
+    private void ReleaseChain()
+    {
+        if (_chain == null) return;
+        _panel.SwapChain = null;
+        _chain.Dispose();
+        _chain = null;
+    }
+
     private void Draw()
     {
         double w = ActualWidth, h = ActualHeight;
         if (!_enabled || w < 1 || h < 1) return;
+        // 没有封面：拿掉画布，露出云母。留一张全透明的画布在这里，窗口从沉浸模式的全屏缩回来后它后面会变成黑的
+        if (_from == null && _toPixels == null) { ReleaseChain(); return; }
         var device = CanvasDevice.GetSharedDevice();
         try
         {
