@@ -61,27 +61,25 @@ public sealed partial class ImmersiveView : UserControl
 
     // ---------------- 静止时隐藏鼠标指针 ----------------
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int ShowCursor(bool show);
-
     private bool _cursorHidden;
     private Windows.Foundation.Point _lastPointer;
 
     /// <summary>
-    /// 隐藏 / 恢复鼠标指针。ShowCursor 是计数式的（每次隐藏都要对应一次显示），
-    /// 所以只在状态真正变化时各调一次，保证退出沉浸模式后指针一定回来。
+    /// 隐藏 / 恢复鼠标指针：给整个沉浸界面换上一个全透明的指针。
+    /// 以前用 Win32 的 ShowCursor，但指针由 WinUI 自己的输入层管，那个调用不起作用，指针一直都在。
     /// </summary>
     private void HidePointer()
     {
         if (_cursorHidden) return;
         _cursorHidden = true;
-        ShowCursor(false);
+        ProtectedCursor = BlankCursor.Instance;
     }
 
     private void ShowPointer()
     {
         if (!_cursorHidden) return;
         _cursorHidden = false;
-        ShowCursor(true);
+        ProtectedCursor = null;
     }
 
     /// <summary>窗口失去焦点（切到别的程序）时恢复指针。</summary>

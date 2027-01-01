@@ -718,11 +718,12 @@ public sealed class NeteaseService : ICloudSource
             var p = CachedCoverPath(track.CloudId);
             if (File.Exists(p) && new FileInfo(p).Length > 1024)
             {
+                Touch(p);
                 track.CoverPath = p;
                 return;
             }
             if (!NetGuard.IsNeteaseUrl(track.CoverUrl)) return;
-            var url = track.CoverUrl.Contains('?') ? track.CoverUrl : track.CoverUrl + "?param=400y400";
+            var url = track.CoverUrl.Contains('?') ? track.CoverUrl : track.CoverUrl + "?param=800y800";
             var bytes = await _client.Http.GetByteArrayAsync(url);
             if (bytes.Length <= 1024) return;
             var tmp = p + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
@@ -958,14 +959,14 @@ public sealed class NeteaseService : ICloudSource
         return (n, bytes);
     }
 
-    /// <summary>按最近使用时间淘汰超出上限的缓存音轨（LRU）。</summary>
+    /// <summary>按最近使用时间淘汰超出上限的缓存：音轨、封面、动态封面一起算（LRU）。</summary>
     private void EnforceCacheQuota()
     {
         try
         {
             long limit = Math.Max(256, State.NeteaseCacheLimitMb) * 1024L * 1024L;
             var audio = new DirectoryInfo(_cacheDir).EnumerateFiles()
-                .Where(f => f.Extension is ".flac" or ".m4a" or ".mp3" or ".ogg" or ".mp4")   // mp4 = 动态封面
+                .Where(f => f.Extension is ".flac" or ".m4a" or ".mp3" or ".ogg" or ".mp4" or ".jpg")   // mp4 = 动态封面，jpg = 封面
                 .OrderBy(f => f.LastWriteTimeUtc).ToList();
             long total = audio.Sum(f => f.Length);
             foreach (var f in audio)

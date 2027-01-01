@@ -148,7 +148,24 @@ public sealed partial class LyricsStageControl : UserControl
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _resumeTimer;
 
     // 排版常量（DIP）
-    private const double SidePad = 48;      // 文字距离控件左右的留白
+    private double SidePad => _followAlign ? 16 : 48;      // 文字距离控件左右的留白
+    private bool _followAlign;
+
+    /// <summary>按设置里的“歌词对齐”排版（主界面）；否则固定居中（沉浸模式）。</summary>
+    public bool FollowAlignSetting
+    {
+        get => _followAlign;
+        set { _followAlign = value; Rebuild(snap: true); }
+    }
+
+    private bool AlignLeft => _followAlign && StateService.Instance.State.LyricAlign != "center";
+
+    /// <summary>切换对齐方式后调用：所有歌词控件重新排版。</summary>
+    public static event Action? AlignChanged;
+    public static void NotifyAlignChanged() => AlignChanged?.Invoke();
+    private void OnAlignChanged() => DispatcherQueue.SafeEnqueue(() => { if (_followAlign) Rebuild(snap: true); });
+
+    private CanvasHorizontalAlignment TextAlign => AlignLeft ? CanvasHorizontalAlignment.Left : CanvasHorizontalAlignment.Center;
     private const double BlockPad = 14;     // 每行上下留白（相邻两行之间 = 2 × BlockPad）
     private const double SubGap = 3;
     private const double StaggerSeconds = 0.034;
@@ -183,6 +200,8 @@ public sealed partial class LyricsStageControl : UserControl
         Unloaded += (s, e) => StopLoop();
         Loaded += (s, e) => RequestRender();   // 交换链不会自己重画：重新进入界面时补画一帧
         EmphasisChanged += OnEmphasisChanged;
+        AlignChanged += OnAlignChanged;
+        Unloaded += (s, e) => AlignChanged -= OnAlignChanged;
         Unloaded += (s, e) => EmphasisChanged -= OnEmphasisChanged;
     }
 
@@ -428,7 +447,7 @@ public sealed partial class LyricsStageControl : UserControl
             FontFamily = LyricFont,
             FontSize = (float)_lyricFontSize,
             FontWeight = LyricWeight,
-            HorizontalAlignment = CanvasHorizontalAlignment.Center,
+            HorizontalAlignment = TextAlign,
             WordWrapping = CanvasWordWrapping.Wrap,
             TrimmingGranularity = CanvasTextTrimmingGranularity.None,
             LocaleName = LocaleFor(text) ?? ""
@@ -452,7 +471,7 @@ public sealed partial class LyricsStageControl : UserControl
             FontFamily = LyricFont,
             FontSize = (float)Math.Round(_lyricFontSize * 13.5 / 22.0, 1),
             FontWeight = Microsoft.UI.Text.FontWeights.Normal,
-            HorizontalAlignment = CanvasHorizontalAlignment.Center,
+            HorizontalAlignment = TextAlign,
             WordWrapping = CanvasWordWrapping.Wrap,
             LocaleName = LocaleFor(sub) ?? ""
         };
@@ -848,7 +867,7 @@ public sealed partial class LyricsStageControl : UserControl
 
             double textTop = y + BlockPad;
             float op = Math.Clamp(row.Opacity, 0f, 1f);
-            float cx = (float)(padX + TextW / 2.0);
+            float cx = (float)(AlignLeft ? padX : padX + TextW / 2.0);   // 左对齐时以左边缘为原点缩放，放大后左边仍然对齐
             float layoutW = (float)(TextW / WrapFactor);
 
             // 鼠标悬停的底色（和普通按钮的悬停一致）
@@ -866,7 +885,7 @@ public sealed partial class LyricsStageControl : UserControl
             var rowTransform = System.Numerics.Matrix3x2.CreateTranslation(0, -hc / 2f)
                              * System.Numerics.Matrix3x2.CreateScale(f)
                              * System.Numerics.Matrix3x2.CreateTranslation(cx, (float)(textTop + hc * tf / 2.0));
-            float x0 = -layoutW / 2f;
+            float x0 = AlignLeft ? 0f : -layoutW / 2f;
 
             float blur = row.Blur;
             if (blur > 0.05f)

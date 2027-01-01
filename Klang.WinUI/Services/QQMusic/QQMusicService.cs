@@ -560,6 +560,7 @@ public sealed class QQMusicService : ICloudSource
             var p = CachedCoverPath(track.CloudId);
             if (File.Exists(p) && new FileInfo(p).Length > 1024)
             {
+                Touch(p);
                 track.CoverPath = p;
                 return;
             }
@@ -611,7 +612,7 @@ public sealed class QQMusicService : ICloudSource
         {
             long limit = Math.Max(256, State.NeteaseCacheLimitMb) * 1024L * 1024L;
             var audio = new DirectoryInfo(_cacheDir).EnumerateFiles()
-                .Where(f => f.Extension is ".flac" or ".m4a" or ".mp3" or ".ogg")
+                .Where(f => f.Extension is ".flac" or ".m4a" or ".mp3" or ".ogg" or ".jpg")   // jpg = 封面
                 .OrderBy(f => f.LastWriteTimeUtc).ToList();
             long total = audio.Sum(f => f.Length);
             foreach (var f in audio)

@@ -15,15 +15,13 @@ using Klang_WinUI.Services.Cloud;
 
 namespace Klang_WinUI.Controls;
 
-/// <summary>“云端”首页中的一项（每日推荐 / 用户歌单）。</summary>
+/// <summary>“云端”首页列表中的一个歌单。</summary>
 public sealed class CloudEntry
 {
     public string Title { get; init; } = "";
     public string Subtitle { get; init; } = "";
-    public string Glyph { get; init; } = "";
+    public string Glyph { get; init; } = "";
     public string PlaylistId { get; init; } = "";
-    public bool IsDaily { get; init; }
-    public bool IsFm { get; init; }
     /// <summary>歌单封面（没有时为 null，显示图标）。</summary>
     public Microsoft.UI.Xaml.Media.ImageSource? Cover { get; init; }
 }
@@ -54,7 +52,6 @@ public sealed partial class CloudPanel : UserControl
         UiAnimations.AttachFade(LoginView);
         UiAnimations.AttachFade(HomeView);
         UiAnimations.AttachFade(TracksList);
-        UiAnimations.AttachFade(TracksHeader, 0f);
         UiAnimations.AttachFade(BusyPanel, 6f);
         HomeList.ItemsSource = _entries;
         TracksList.ItemsSource = _tracks;
@@ -84,6 +81,7 @@ public sealed partial class CloudPanel : UserControl
         }
         ApplySourceUi();
         UpdateView();
+        L.LanguageChanged += () => DispatcherQueue.SafeEnqueue(() => { ApplyTiles(); BuildAccountMenu(); });
     }
 
     /// <summary>分段切换的样式：当前来源那一段凸起。</summary>
@@ -95,12 +93,36 @@ public sealed partial class CloudPanel : UserControl
             seg.Style = (string)seg.Tag == Svc.Key ? on : off;
     }
 
-    /// <summary>重建“⋯”菜单：音质（单选）+ 退出登录。</summary>
+    // 头像和它的菜单在侧栏的标题行里，由 NavigationPane 交过来
+    private PersonPicture? _avatar;
+    private MenuFlyout? _accountMenu;
+    private MenuFlyoutSubItem? _qualityMenu;
+
+    public void AttachAccount(PersonPicture avatar, MenuFlyout menu)
+    {
+        _avatar = avatar;
+        _accountMenu = menu;
+        UpdateView();
+    }
+
+    public bool IsLoggedIn => Svc.IsLoggedIn;
+
+    /// <summary>打开着的列表（歌单 / 每日推荐 / 搜索结果）的标题；在首页时为 null。</summary>
+    public string? OpenTitle { get; private set; }
+
+    /// <summary>标题、登录状态变了，侧栏的标题行要跟着更新。</summary>
+    public event Action? HeaderChanged;
+
+    /// <summary>重建头像的菜单：昵称 + 音质（单选）+ 退出登录。</summary>
     private void BuildAccountMenu()
     {
+        if (_accountMenu is not { } menu) return;
         var src = Svc;
-        AccountMenu.Items.Clear();
-        var quality = new MenuFlyoutSubItem { Text = L.T("音质") };
+        menu.Items.Clear();
+        menu.Items.Add(new MenuFlyoutItem { Text = src.Nickname, IsEnabled = false });
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var quality = _qualityMenu = new MenuFlyoutSubItem();
+        ToolTipService.SetToolTip(quality, L.T("播放音质（不可用时自动降级）"));
         foreach (var (key, label) in src.Qualities)
         {
             var item = new RadioMenuFlyoutItem { Text = label, Tag = key, GroupName = "CloudQuality", IsChecked = key == src.PreferredQuality };
@@ -111,17 +133,18 @@ public sealed partial class CloudPanel : UserControl
             };
             quality.Items.Add(item);
         }
-        AccountMenu.Items.Add(quality);
-        AccountMenu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(quality);
+        UpdateQualityText();
         var logout = new MenuFlyoutItem { Text = L.T("退出登录…"), Icon = new FontIcon { Glyph = "" } };
         logout.Click += Logout_Click;
-        AccountMenu.Items.Add(logout);
+        menu.Items.Add(logout);
     }
 
     private void UpdateQualityText()
     {
         var src = Svc;
-        QualityText.Text = src.Qualities.FirstOrDefault(q => q.Key == src.PreferredQuality).Label ?? "";
+        string label = src.Qualities.FirstOrDefault(q => q.Key == src.PreferredQuality).Label ?? "";
+        if (_qualityMenu != null) _qualityMenu.Text = label.Length > 0 ? L.T("音质") + " · " + label : L.T("音质");
     }
 
     /// <summary>按当前来源刷新登录提示、音质列表等。</summary>
@@ -146,8 +169,26 @@ public sealed partial class CloudPanel : UserControl
         CookieStatusText.Text = "";
 
         UpdateSourceSegments();
-        BuildAccountMenu();
-        UpdateQualityText();
+        ApplyTiles();
+    }
+
+    /// <summary>每日推荐 / 私人 FM：平台支持哪个就显示哪个，只有一个时占满一行。</summary>
+    private void ApplyTiles()
+    {
+        bool daily = Svc.HasDailyRecommend, fm = Svc.HasPersonalFm;
+        DailyTile.Visibility = daily ? Visibility.Visible : Visibility.Collapsed;
+        FmTile.Visibility = fm ? Visibility.Visible : Visibility.Collapsed;
+        TilesGrid.Visibility = daily || fm ? Visibility.Visible : Visibility.Collapsed;
+        // 列表头里的文字不等自动翻译，直接设好；名字太长被截断时看提示
+        if (daily) DailyTileText.Text = Svc.DailyRecommendTitle;
+        ToolTipService.SetToolTip(DailyTile, daily ? Svc.DailyRecommendTitle : null);
+        FmTileText.Text = L.T("私人 FM");
+        ToolTipService.SetToolTip(FmTile, L.T("一首接一首的推荐"));
+        MyPlaylistsText.Text = L.T("我的歌单");
+        TilesGrid.ColumnDefinitions.Clear();
+        for (int i = 0; i < (daily && fm ? 2 : 1); i++)
+            TilesGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(FmTile, daily && fm ? 1 : 0);
     }
 
     private string _qrMode = "";
@@ -176,6 +217,7 @@ public sealed partial class CloudPanel : UserControl
         _qrKey = "";
         QrImage.Source = null;
         _entries.Clear();
+        _homeLoaded = false;
         _tracks.Clear();
         _inTracksMode = false;
         HideBusy();
@@ -213,23 +255,28 @@ public sealed partial class CloudPanel : UserControl
         LoginView.Visibility = (!logged && !_inTracksMode) ? Visibility.Visible : Visibility.Collapsed;
         HomeView.Visibility = (logged && !_inTracksMode) ? Visibility.Visible : Visibility.Collapsed;
         TracksList.Visibility = _inTracksMode ? Visibility.Visible : Visibility.Collapsed;
-        TracksHeader.Visibility = _inTracksMode ? Visibility.Visible : Visibility.Collapsed;
+        if (!_inTracksMode) OpenTitle = null;
 
         if (logged)
         {
             _qrTimer.Stop();
-            NicknameText.Text = Svc.Nickname;
-            AvatarPicture.DisplayName = Svc.Nickname;
-            var avatar = Svc.AvatarUrl;
-            AvatarPicture.ProfilePicture = Svc.IsTrustedUrl(avatar) && Uri.TryCreate(avatar, UriKind.Absolute, out var u)
-                ? new BitmapImage(u) { DecodePixelWidth = 56 } : null;
-            if (!_inTracksMode && _entries.Count == 0 && !_homeLoading) _ = LoadHomeAsync();
+            BuildAccountMenu();
+            if (_avatar != null)
+            {
+                _avatar.DisplayName = Svc.Nickname;
+                var avatar = Svc.AvatarUrl;
+                _avatar.ProfilePicture = Svc.IsTrustedUrl(avatar) && Uri.TryCreate(avatar, UriKind.Absolute, out var u)
+                    ? new BitmapImage(u) { DecodePixelWidth = 56 } : null;
+            }
+            if (!_inTracksMode && !_homeLoaded && !_homeLoading) _ = LoadHomeAsync();
         }
         else
         {
             _entries.Clear();
+            _homeLoaded = false;
             if (_active && !_inTracksMode && _qrKey.Length == 0 && !_qrBusy) _ = RefreshQrAsync();
         }
+        HeaderChanged?.Invoke();
     }
 
     #endregion
@@ -361,7 +408,7 @@ public sealed partial class CloudPanel : UserControl
 
     #region 首页 / 列表
 
-    private bool _homeLoading;
+    private bool _homeLoading, _homeLoaded;
 
     private async Task LoadHomeAsync()
     {
@@ -373,21 +420,18 @@ public sealed partial class CloudPanel : UserControl
             var playlists = await src.GetUserPlaylistsAsync();
             if (src != Svc) return;   // 加载期间换了来源
             _entries.Clear();
-            if (src.HasDailyRecommend)
-                _entries.Add(new CloudEntry { Title = src.DailyRecommendTitle, Subtitle = "", Glyph = "", IsDaily = true });
-            if (src.HasPersonalFm)
-                _entries.Add(new CloudEntry { Title = L.T("私人 FM"), Subtitle = L.T("一首接一首的推荐"), Glyph = "", IsFm = true });
             foreach (var pl in playlists)
             {
                 _entries.Add(new CloudEntry
                 {
                     Title = pl.IsLiked ? L.T("我喜欢的音乐") : pl.Name,
                     Subtitle = pl.CountText,
-                    Glyph = pl.IsLiked ? "" : "",
+                    Glyph = pl.IsLiked ? "" : "",
                     PlaylistId = pl.Id,
                     Cover = CoverImage(src, pl.CoverUrl),
                 });
             }
+            _homeLoaded = true;
             HideBusy();
             // 后台先把“我喜欢的音乐”拉好：最常打开的歌单，点开时就不用等
             if (playlists.FirstOrDefault(p => p.IsLiked) is { } liked)
@@ -414,13 +458,18 @@ public sealed partial class CloudPanel : UserControl
     {
         if (e.ClickedItem is not CloudEntry entry) return;
         var src = Svc;
-        if (entry.IsFm) { FmRequested?.Invoke(src); return; }   // 私人 FM 直接开始播放，不打开列表
-        // 每日推荐按天缓存（第二天就是另一份）
-        string key = entry.IsDaily ? $"{src.Key}_daily_{DateTime.Now:yyyyMMdd}" : PlaylistKey(src, entry.PlaylistId);
-        await ShowTracksAsync(entry.Title, () => entry.IsDaily
-            ? src.GetDailyRecommendAsync()
-            : src.GetPlaylistTracksAsync(entry.PlaylistId), key);
+        await ShowTracksAsync(entry.Title, () => src.GetPlaylistTracksAsync(entry.PlaylistId), PlaylistKey(src, entry.PlaylistId));
     }
+
+    private async void DailyTile_Click(object sender, RoutedEventArgs e)
+    {
+        var src = Svc;
+        // 每日推荐按天缓存（第二天就是另一份）
+        await ShowTracksAsync(src.DailyRecommendTitle, src.GetDailyRecommendAsync, $"{src.Key}_daily_{DateTime.Now:yyyyMMdd}");
+    }
+
+    /// <summary>私人 FM 直接开始播放，不打开列表。</summary>
+    private void FmTile_Click(object sender, RoutedEventArgs e) => FmRequested?.Invoke(Svc);
 
     private static string PlaylistKey(ICloudSource src, string playlistId) => $"{src.Key}_pl_{playlistId}";
 
@@ -462,11 +511,12 @@ public sealed partial class CloudPanel : UserControl
     {
         int seq = ++_requestSeq;
         _inTracksMode = true;
-        TracksHeaderText.Text = title;
+        OpenTitle = title;
         var cached = cacheKey != null ? CloudListCache.Load(cacheKey) : null;
         if (cached != null)
         {
             _tracks.ReplaceAll(cached);
+            MarkCurrent();
             UpdateView();
             HideBusy();
         }
@@ -482,7 +532,7 @@ public sealed partial class CloudPanel : UserControl
             var list = cacheKey != null ? await FetchAsync(cacheKey, loader) : await loader();
             if (seq != _requestSeq) return; // 已被更新的请求取代
             bool changed = cached == null || !CloudListCache.SameTracks(cached, list);
-            if (changed && (list.Count > 0 || cached == null)) _tracks.ReplaceAll(list);
+            if (changed && (list.Count > 0 || cached == null)) { _tracks.ReplaceAll(list); MarkCurrent(); }
             CrashReporter.Note($"云端列表「{title}」：{list.Count} 首，{clock.ElapsedMilliseconds} ms" + (cached != null ? (changed ? "（先显示缓存，已更新）" : "（先显示缓存，没有变化）") : ""));
             if (_tracks.Count == 0) ShowBusy(L.T("无内容（可能未登录，或无搜索结果）"));
             else HideBusy();
@@ -496,7 +546,8 @@ public sealed partial class CloudPanel : UserControl
         }
     }
 
-    private void BackBtn_Click(object sender, RoutedEventArgs e)
+    /// <summary>从打开的列表回到首页。</summary>
+    public void GoBack()
     {
         _requestSeq++;
         _inTracksMode = false;
@@ -541,6 +592,29 @@ public sealed partial class CloudPanel : UserControl
     private void TrackRow_ContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
     {
         if (sender is not FrameworkElement { DataContext: TrackItem t } fe) return;
+        var flyout = BuildTrackMenu(t);
+        if (args.TryGetPosition(fe, out var pt)) flyout.ShowAt(fe, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = pt });
+        else flyout.ShowAt(fe);
+        args.Handled = true;
+    }
+
+    private void TrackMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TrackItem t } btn) TrackRowHover.ShowMenu(btn, BuildTrackMenu(t));
+    }
+
+    private void TrackRow_PointerEntered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => TrackRowHover.Enter(sender, showMore: true);
+    private void TrackRow_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => TrackRowHover.Exit(sender);
+    private void TrackRow_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => TrackRowHover.Press(sender, e);
+    private void TrackRow_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => TrackRowHover.Release(sender);
+
+    private void TrackThumb_ImageOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is UIElement img) UiAnimations.FadeIn(img, 200);
+    }
+
+    private MenuFlyout BuildTrackMenu(TrackItem t)
+    {
         var flyout = new MenuFlyout();
         var play = new MenuFlyoutItem { Text = L.T("播放"), Icon = new FontIcon { Glyph = "" } };
         play.Click += (s, e) => TrackInvoked?.Invoke(_tracks.ToList(), t);
@@ -556,16 +630,30 @@ public sealed partial class CloudPanel : UserControl
         ToolTipService.SetToolTip(save, L.T("下载到设置里指定的文件夹（默认“音乐\\Klang”），写入标签、封面和歌词，之后不依赖缓存和会员也能播放"));
         save.Click += (s, e) => SaveRequested?.Invoke(t);
         flyout.Items.Add(save);
-        if (args.TryGetPosition(fe, out var pt)) flyout.ShowAt(fe, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = pt });
-        else flyout.ShowAt(fe);
-        args.Handled = true;
+        return flyout;
     }
 
     /// <summary>高亮正在播放的云端曲目。</summary>
     public void SetCurrentTrack(TrackItem? track)
     {
-        if (track != null && _tracks.Contains(track)) TracksList.SelectedItem = track;
-        else TracksList.SelectedItem = null;
+        _current = track;
+        MarkCurrent();
+    }
+
+    private TrackItem? _current;
+
+    /// <summary>标出正在播放的那首。重新打开歌单时列表里是新的对象，所以按平台和歌曲 id 认，不按对象认。</summary>
+    private void MarkCurrent()
+    {
+        TrackItem? hit = null;
+        foreach (var t in _tracks)
+        {
+            bool same = ReferenceEquals(t, _current)
+                || _current is { IsOnline: true } c && t.CloudId == c.CloudId && t.CloudSource == c.CloudSource;
+            t.IsCurrent = same;
+            if (same) hit ??= t;
+        }
+        TracksList.SelectedItem = hit;
     }
 
     private void ShowBusy(string text, bool spinning = false)
@@ -574,8 +662,8 @@ public sealed partial class CloudPanel : UserControl
         bool listEmpty = _inTracksMode ? _tracks.Count == 0 : _entries.Count == 0;
         if (spinning && listEmpty)
         {
-            // 首页模式下列表上方还有账号信息那一行，骨架屏往下让出位置
-            Skeleton.Margin = new Thickness(0, _inTracksMode ? 0 : 52, 0, 0);
+            // 首页的列表上方还有两个入口和“我的歌单”标题，骨架屏往下让出位置
+            Skeleton.Margin = new Thickness(0, _inTracksMode ? 0 : TilesGrid.Visibility == Visibility.Visible ? 82 : 22, 0, 0);
             Skeleton.Visibility = Visibility.Visible;
             BusyRing.IsActive = false;
             BusyPanel.Visibility = Visibility.Collapsed;

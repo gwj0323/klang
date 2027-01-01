@@ -69,6 +69,21 @@ public sealed class WaveformBar : Grid
         if (!_looping) _canvas.Invalidate();
     }
 
+    private bool _lineMode, _emphasized;
+
+    /// <summary>不画波形，只画一条细线（悬停或键盘操作时变粗并显示圆点）。</summary>
+    public bool LineMode
+    {
+        get => _lineMode;
+        set { _lineMode = value; _canvas.Invalidate(); }
+    }
+
+    public bool Emphasized
+    {
+        get => _emphasized;
+        set { _emphasized = value; _canvas.Invalidate(); }
+    }
+
     private void StartLoop()
     {
         if (_looping) return;
@@ -119,6 +134,17 @@ public sealed class WaveformBar : Grid
         var played = ColorOf(ThemeService.AccentText(this), dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black);
         var rest = dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(60, 0, 0, 0);
         var ahead = dark ? Color.FromArgb(130, 255, 255, 255) : Color.FromArgb(115, 0, 0, 0);
+
+        if (_lineMode)
+        {
+            bool big = _hover >= 0 || _emphasized;
+            float th = big ? 5f : 3f, top = h / 2f - th / 2f, at = (float)(_progress * w);
+            ds.FillRectangle(0, top, w, th, rest);
+            if (_hover >= 0 && _hover * w > at) ds.FillRectangle(at, top, (float)(_hover * w) - at, th, rest);
+            if (at > 0) ds.FillRectangle(0, top, at, th, played);
+            if (big) ds.FillCircle(Math.Clamp(at, 6f, w - 6f), h / 2f, 6f, played);
+            return;
+        }
 
         int bars = Math.Max(1, (int)((w + (BarPitch - BarWidth)) / BarPitch));
         float offset = (w - (bars * BarPitch - (BarPitch - BarWidth))) / 2f;

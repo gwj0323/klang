@@ -59,6 +59,7 @@ public sealed partial class VinylCoverCard : UserControl
         _labelVisual = ElementCompositionPreview.GetElementVisual(DiscLabel);
         _labelVisual.CenterPoint = new Vector3(48f, 48f, 0f);    // 贴纸以自己的圆心自转
         _jacketVisual.CenterPoint = new Vector3(130f, 130f, 0f);
+        ApplyDiscLayout(animate: false);
 
         // 频谱：柱子固定高度，用合成层的 Scale.Y 表示高度，峰值点用 Translation.Y 定位
         // 颜色在 Loaded / 主题变化时按元素的实际主题设置（Application.Current.Resources 只给浅色主题的值，深色下柱子会是深蓝色）
@@ -83,7 +84,8 @@ public sealed partial class VinylCoverCard : UserControl
         Unloaded += (s, e) => Services.ThemeService.AccentChanged -= ApplySpectrumBrush;
         Loaded += (s, e) => { VinylDiscSettingChanged -= OnVinylDiscSettingChanged; VinylDiscSettingChanged += OnVinylDiscSettingChanged; ApplyDiscLayout(animate: false); };
         Unloaded += (s, e) => VinylDiscSettingChanged -= OnVinylDiscSettingChanged;
-        ActualThemeChanged += (s, e) => ApplySpectrumBrush();
+        ActualThemeChanged += (s, e) => { ApplySpectrumBrush(); ApplyFavorite(); };
+        Services.ThemeService.AccentChanged += ApplyFavorite;
     }
 
     private void ApplySpectrumBrush()
@@ -115,7 +117,7 @@ public sealed partial class VinylCoverCard : UserControl
     private void StopSpin() => _labelVisual.StopAnimation("RotationAngleInDegrees");
 
     /// <summary>播放时唱片从封套后面滑出的距离：要露出一部分中心贴纸（封面）才看得出它在转。</summary>
-    private const float DiscSlide = 110f;
+    private float DiscSlide => 110f * _k;
 
     // ---------------- 盘面绘制（静止层） ----------------
 
@@ -136,7 +138,7 @@ public sealed partial class VinylCoverCard : UserControl
                 ds.FillCircle(c, R, bg);
 
             // 细密的纹路：深浅按固定的伪随机序列变化，看起来不像尺子画的；三处留出曲目之间的空白带
-            float label = 48f, grooveStart = label + 9f, grooveEnd = R - 5f;
+            float label = 48f * _k, grooveStart = label + 9f, grooveEnd = R - 5f;
             float[] gaps = { grooveStart + (grooveEnd - grooveStart) * 0.30f, grooveStart + (grooveEnd - grooveStart) * 0.56f, grooveStart + (grooveEnd - grooveStart) * 0.80f };
             uint seed = 12345;
             for (float r = grooveStart; r < grooveEnd; r += 1.35f)
@@ -184,7 +186,7 @@ public sealed partial class VinylCoverCard : UserControl
             ds.DrawCircle(c, R - 3.2f, Windows.UI.Color.FromArgb(120, 0, 0, 0), 2.4f);
 
             // 封套投在唱片上的阴影：唱片滑出到位后，封套右边缘正好在盘面的这个位置
-            float edge = (float)(JacketWithDisc - VinylDisc.Margin.Left) - DiscSlide;
+            float edge = (float)(JacketCard.Width - VinylDisc.Margin.Left) - DiscSlide;
             using var shadow = new Microsoft.Graphics.Canvas.Brushes.CanvasLinearGradientBrush(sender, Windows.UI.Color.FromArgb(150, 0, 0, 0), Windows.UI.Color.FromArgb(0, 0, 0, 0))
             {
                 StartPoint = new Vector2(edge, 0), EndPoint = new Vector2(edge + 34f, 0)
@@ -204,24 +206,70 @@ public sealed partial class VinylCoverCard : UserControl
             SlideDisc(_isPlaying && Services.StateService.Instance.State.ShowVinylDisc);
         });
 
-    private const double JacketWithDisc = 260, JacketAlone = 300;
+    private double _size = 300;   // 整张卡片的宽度，由主窗口按可用空间设置
+    private float _k = 1f;        // 有黑胶唱片时的缩放：封套 260、唱片 240、滑出 110，合起来宽 360
 
-    /// <summary>
-    /// 关闭黑胶唱片后，封面右侧原本留给唱片的空间就空着了：把封面放大到 300（和下方文字、频谱同宽），
-    /// 布局更饱满；打开时恢复 260，给唱片留出位置。
-    /// </summary>
+    /// <summary>封面大小跟着窗口走：不显示唱片时封面占满整张卡片，显示唱片时封套和露出来的唱片一起占满。</summary>
+    public void SetSize(double size)
+    {
+        if (Math.Abs(size - _size) < 1) return;
+        _size = size;
+        ApplyDiscLayout(animate: false);
+        if (Services.StateService.Instance.State.ShowVinylDisc) SlideDisc(_isPlaying);
+        // 放大到超过当初的解码尺寸：按新大小重新解码，否则会发虚
+        if (_lastCoverPath != null && CoverImage.Visibility == Visibility.Visible && JacketCard.Width > _decodedFor * 1.1)
+            try { LoadCoverImage(_lastCoverPath); DiscLabelBrush.ImageSource = CoverImage.Source; } catch { }
+    }
+
+    private double _decodedFor;
+
+    private void LoadCoverImage(string path)
+    {
+        double scale = XamlRoot?.RasterizationScale ?? 1.5;
+        _decodedFor = JacketCard.Width;
+        CoverImage.Source = new BitmapImage(new Uri(path)) { DecodePixelWidth = (int)Math.Ceiling(JacketCard.Width * scale * 1.15) };
+    }
+
+    public event EventHandler? FavoriteClicked;
+    private bool _favorite;
+
+    public void SetFavorite(bool on)
+    {
+        _favorite = on;
+        ApplyFavorite();
+    }
+
+    private void ApplyFavorite()
+    {
+        FavoriteIcon.Glyph = _favorite ? "\uEB52" : "\uEB51";
+        FavoriteIcon.Foreground = _favorite ? Services.ThemeService.AccentText(this) : Services.ThemeService.Brush(this, "TextFillColorSecondaryBrush");
+    }
+
+    private void FavoriteBtn_Click(object sender, RoutedEventArgs e)
+    {
+        FavoriteClicked?.Invoke(this, EventArgs.Empty);
+        if (_favorite) Services.UiAnimations.Bounce(FavoriteIcon);
+        else Services.UiAnimations.Bounce(FavoriteIcon, 1f, 0.82f, 260);
+    }
+
     private void ApplyDiscLayout(bool animate)
     {
         bool disc = Services.StateService.Instance.State.ShowVinylDisc;
-        double size = disc ? JacketWithDisc : JacketAlone;
-        if (Math.Abs(JacketCard.Width - size) < 0.5) return;
+        _k = disc ? (float)(_size / 360.0) : 1f;
+        double size = disc ? Math.Round(260 * _k) : _size;
         double from = JacketCard.Width;
 
-        JacketCard.Width = JacketCard.Height = size;
-        JacketCard.CornerRadius = new CornerRadius(disc ? 14 : 16);
-        StageBox.Height = disc ? 270 : size;
-        _jacketVisual.CenterPoint = new Vector3((float)size / 2f, (float)size / 2f, 0f);
+        CardRoot.Width = StageBox.Width = _size;
+        StageBox.Height = disc ? size + 10 : size;
+        VinylDisc.Width = VinylDisc.Height = 240 * _k;
+        VinylDisc.Margin = new Thickness(10 * _k, 0, 0, 0);
+        DiscLabel.Width = DiscLabel.Height = 96 * _k;
+        _labelVisual.CenterPoint = new Vector3(48f * _k, 48f * _k, 0f);
         DiscCanvas.Invalidate();   // 封套投影的位置跟封面宽度有关
+        if (Math.Abs(from - size) < 0.5) return;
+
+        JacketCard.Width = JacketCard.Height = size;
+        _jacketVisual.CenterPoint = new Vector3((float)size / 2f, (float)size / 2f, 0f);
 
         if (animate)
         {
@@ -675,6 +723,7 @@ public sealed partial class VinylCoverCard : UserControl
             AlbumText.Text = string.IsNullOrWhiteSpace(track.Album) ? "" : track.Album;
             UpdateTrackBadge(track);
         }
+        FavoriteBtn.Visibility = track != null ? Visibility.Visible : Visibility.Collapsed;
         if (trackChanged && IsLoaded) RollMeta(SwapMeta);
         else SwapMeta();
 
@@ -687,10 +736,9 @@ public sealed partial class VinylCoverCard : UserControl
         {
             try
             {
-                // 按显示大小解码（封套 260、悬停时略放大，乘上屏幕缩放）。不设的话：这张图同时给唱片贴纸的
+                // 按显示大小解码（悬停时略放大，乘上屏幕缩放）。不设的话：这张图同时给唱片贴纸的
                 // ImageBrush 用，系统就按原图解码，一张 3000×3000 的封面要 36 MB
-                double scale = XamlRoot?.RasterizationScale ?? 1.5;
-                CoverImage.Source = new BitmapImage(new Uri(cover)) { DecodePixelWidth = (int)Math.Ceiling(JacketCard.Width * scale * 1.15) };
+                LoadCoverImage(cover);
                 CoverImage.Visibility = Visibility.Visible;
                 FallbackPanel.Visibility = Visibility.Collapsed;
                 hasCover = true;

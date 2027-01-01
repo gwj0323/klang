@@ -19,7 +19,12 @@ public sealed partial class TransportBar : UserControl
     public event EventHandler? ShuffleClicked;
     public event EventHandler? RepeatClicked;
     public event EventHandler? EqualizerClicked;
-    public event EventHandler? RateClicked;
+    /// <summary>在“更多 → 播放倍速”里选了一档。</summary>
+    public event EventHandler<double>? RateSelected;
+    public event EventHandler? ImmersiveRequested, MiniPlayerRequested, FullscreenRequested;
+    public event EventHandler<bool>? TaskbarPlayerToggled;
+    /// <summary>红心状态变了（主界面大封面下方的红心跟着变）。</summary>
+    public event Action<bool>? FavoriteChanged;
     public event EventHandler? FavoriteClicked;
     /// <summary>点了“播放队列”按钮，参数是按钮本身（弹出层的锚点）。</summary>
     public event EventHandler<FrameworkElement>? QueueClicked;
@@ -33,44 +38,16 @@ public sealed partial class TransportBar : UserControl
     private double _previousVolume = 85;
     private readonly DispatcherTimer _bounceTimer = new();
 
-    /// <summary>
-    /// 把控制按钮组摆到让播放键正好在整条底栏中线上的位置。
-    /// 中间这一栏本身不在正中（左右两栏宽度不同），按钮组左右也不对称（右边多一个倍速按钮），
-    /// 所以不能简单居中；放不下时收回到中间栏以内，不压到两侧。
-    /// </summary>
-    private void CenterPlayButton()
-    {
-        double host = CenterHost.ActualWidth, group = ControlsPanel.ActualWidth;
-        if (host <= 0 || group <= 0 || BarGrid.ActualWidth <= 0) return;
-        try
-        {
-            double barCenter = BarGrid.TransformToVisual(CenterHost)
-                .TransformPoint(new Windows.Foundation.Point(BarGrid.ActualWidth / 2, 0)).X;
-            double spacing = ControlsPanel.Spacing;
-            double playCenter = ShuffleBtn.ActualWidth + spacing + PrevBtn.ActualWidth + spacing + PlayPauseBtn.ActualWidth / 2;
-            double x = Math.Clamp(barCenter - playCenter, 0, Math.Max(0, host - group));
-            if (Math.Abs(ControlsPanel.Margin.Left - x) > 0.5) ControlsPanel.Margin = new Thickness(Math.Round(x), 0, 0, 0);
-        }
-        catch { }
-    }
-
     public TransportBar()
     {
         InitializeComponent();
 
-        // 窗口较窄时：均衡器只留图标、隐藏音量百分比，右侧收窄，中间的播放按钮不被挤掉
-        SizeChanged += (s, e) =>
-        {
-            bool narrow = e.NewSize.Width < 1060;
-            EqBadgeText.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-            VolumePctText.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-            RightColumn.Width = new GridLength(narrow ? 252 : 332);
-        };
-        CenterHost.SizeChanged += (s, e) => CenterPlayButton();
-        ControlsPanel.SizeChanged += (s, e) => CenterPlayButton();
         ActualThemeChanged += (s, e) => RefreshIconColors();
         Loaded += (s, e) => { RefreshIconColors(); ThemeService.AccentChanged -= RefreshIconColors; ThemeService.AccentChanged += RefreshIconColors; };
         Unloaded += (s, e) => ThemeService.AccentChanged -= RefreshIconColors;
+
+        _messageTimer.Interval = TimeSpan.FromSeconds(6);
+        _messageTimer.Tick += (s, e) => { _messageTimer.Stop(); StatusText.Opacity = 0; };
 
         _bounceTimer.Interval = TimeSpan.FromMilliseconds(160);
         _bounceTimer.Tick += (s, e) =>
@@ -113,6 +90,9 @@ public sealed partial class TransportBar : UserControl
             Waveform.SetHover(Math.Clamp(x / w, 0, 1));
         }), true);
         TimelineSlider.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((s, e) => Waveform.SetHover(-1)), true);
+        // Slider 是透明的，键盘焦点框看不见：用键盘操作时把线加粗、显示圆点
+        TimelineSlider.GotFocus += (s, e) => Waveform.Emphasized = TimelineSlider.FocusState == FocusState.Keyboard;
+        TimelineSlider.LostFocus += (s, e) => Waveform.Emphasized = false;
 
         ApplyWaveformMode();
         void OnModeChanged() => DispatcherQueue.SafeEnqueue(ApplyWaveformMode);
@@ -128,13 +108,16 @@ public sealed partial class TransportBar : UserControl
     public static event Action? WaveformModeChanged;
     public static void NotifyWaveformModeChanged() => WaveformModeChanged?.Invoke();
 
-    /// <summary>开：显示波形，上面的 Slider 透明只负责操作；关：标准滑块。</summary>
+    /// <summary>开：显示波形；关：底栏上沿的一条细线。</summary>
     private void ApplyWaveformMode()
     {
         bool on = StateService.Instance.State.WaveformSeekBar;
-        Waveform.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        TimelineSlider.Opacity = on ? 0 : 1;
-        if (!on) Waveform.SetHover(-1);
+        Waveform.LineMode = !on;
+        // 细线压在底栏上沿；波形需要高度，单独占一行
+        TimelineHost.Height = on ? 28 : 16;
+        TimelineHost.Margin = on ? new Thickness(20, 6, 20, 0) : new Thickness(0, -8, 0, 0);
+        Grid.SetRow(TimelineHost, on ? 0 : 1);
+        BarGrid.Padding = on ? new Thickness(20, 4, 20, 9) : new Thickness(20, 11, 20, 9);
     }
 
     public bool IsPlaying
@@ -176,7 +159,7 @@ public sealed partial class TransportBar : UserControl
             try
             {
                 double scale = XamlRoot?.RasterizationScale ?? 1.5;   // 按显示大小解码，不按原图
-                MiniCoverImage.Source = new BitmapImage(new Uri(coverPath)) { DecodePixelWidth = (int)Math.Ceiling(Math.Max(MiniCoverImage.ActualWidth, 52) * scale) };
+                MiniCoverImage.Source = new BitmapImage(new Uri(coverPath)) { DecodePixelWidth = (int)Math.Ceiling(Math.Max(MiniCoverImage.ActualWidth, 42) * scale) };
                 MiniCoverImage.Visibility = Visibility.Visible;
                 MiniCoverFallback.Visibility = Visibility.Collapsed;
                 if (coverChanged && IsLoaded) UiAnimations.FadeIn(MiniCoverImage, 420);
@@ -196,15 +179,55 @@ public sealed partial class TransportBar : UserControl
 
     private int _snippetSeq;
 
+    private readonly DispatcherTimer _messageTimer = new();
+
+    /// <summary>临时提示（切换模式、文件放不了等）：显示几秒，期间不被歌词刷掉。</summary>
     public void UpdateLyricSnippet(string text)
     {
         _snippetSeq++;
         LyricSnippetText.Text = string.IsNullOrWhiteSpace(text) ? "Klang" : text;
+        _messageTimer.Stop();
+        StatusText.Text = text ?? "";
+        ToolTipService.SetToolTip(StatusText, string.IsNullOrWhiteSpace(text) ? null : text);
+        StatusText.Opacity = string.IsNullOrWhiteSpace(text) ? 0 : 1;
+        if (!string.IsNullOrWhiteSpace(text)) _messageTimer.Start();
     }
+
+    /// <summary>正在唱的这句歌词：只在显示小封面时出现在标题下面。</summary>
+    public void UpdateLyricLine(string text)
+    {
+        if (_messageTimer.IsEnabled) return;
+        string t = string.IsNullOrWhiteSpace(text) ? "Klang" : text;
+        if (LyricSnippetText.Text == t) return;
+        _snippetSeq++;
+        LyricSnippetText.Text = t;
+    }
+
+    /// <summary>主界面的大封面看不到时，底栏左边显示小封面和歌名；看得到时只留时间，不重复显示。</summary>
+    public void SetInfoVisible(bool visible)
+    {
+        InfoPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        CompactTimeText.Visibility = InfoPanel.Visibility;
+        TimePanel.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private bool _eqChanged, _rateChanged;
 
     public void UpdateEqBadge(string presetName)
     {
-        EqBadgeText.Text = string.IsNullOrWhiteSpace(presetName) ? L.T("音效") : L.T(presetName);
+        EqItem.KeyboardAcceleratorTextOverride = string.IsNullOrWhiteSpace(presetName) ? "" : L.T(presetName);
+        _eqChanged = !string.IsNullOrWhiteSpace(presetName) && presetName != "默认原声";
+        RefreshIconColors();
+    }
+
+    private string _timeCur = "00:00", _timeTotal = "00:00";
+
+    private void ShowTime(string current, string? total = null)
+    {
+        total ??= _timeTotal;
+        if (current == _timeCur && total == _timeTotal) return;   // 每秒变一次就够，不用每次刷新都重新排版
+        _timeCur = current; _timeTotal = total;
+        TimeText.Text = CompactTimeText.Text = $"{current} / {total}";
     }
 
     public void UpdateProgress(double currentSec, double totalSec)
@@ -212,8 +235,7 @@ public sealed partial class TransportBar : UserControl
         // 用户拖拽时坚决屏蔽计时器的倒灌覆盖
         if (_isUserDragging) return;
 
-        CurrentTimeText.Text = FormatTime(currentSec);
-        TotalTimeText.Text = FormatTime(totalSec);
+        ShowTime(FormatTime(currentSec), FormatTime(totalSec));
 
         if (totalSec > 0)
         {
@@ -239,7 +261,11 @@ public sealed partial class TransportBar : UserControl
 
     public void SetPlaybackRate(double rate)
     {
-        RateText.Text = $"{rate:0.0#}x";
+        foreach (var it in RateMenu.Items)
+            if (it is RadioMenuFlyoutItem { Tag: string tag } item)
+                item.IsChecked = Math.Abs(double.Parse(tag, System.Globalization.CultureInfo.InvariantCulture) - rate) < 0.001;
+        _rateChanged = Math.Abs(rate - 1) > 0.001;
+        RefreshIconColors();
     }
 
     /// <summary>三种“下一首”方式：列表顺序 / 随机 / 漫游（本地学习猜下一首）。</summary>
@@ -254,12 +280,12 @@ public sealed partial class TransportBar : UserControl
         SetShuffleState(playMode is "random" or "roam");
     }
 
-    private void SignalBtn_Click(object sender, RoutedEventArgs e)
+    private void SignalItem_Click(object sender, RoutedEventArgs e)
     {
         var info = AudioEngineService.Instance.GetSignalPath();
         var flyout = new Flyout { Content = Dialogs.SignalPathPanel.Build(info, this) };
         flyout.Opened += (s, a) => L.Apply(flyout.Content);
-        flyout.ShowAt(SignalBtn);
+        flyout.ShowAt(MoreBtn);
     }
 
     private bool _shuffleOn;
@@ -282,6 +308,7 @@ public sealed partial class TransportBar : UserControl
     public void SetFavorite(bool isFav)
     {
         _isFavorite = isFav;
+        FavoriteChanged?.Invoke(isFav);
         FavoriteIcon.Glyph = isFav ? "" : "";
         RefreshIconColors();
     }
@@ -297,6 +324,8 @@ public sealed partial class TransportBar : UserControl
         ShuffleIcon.Foreground = _shuffleOn ? on : off;
         RepeatIcon.Foreground = _repeatSingle ? on : off;
         FavoriteIcon.Foreground = _isFavorite ? on : off;
+        // 倍速、均衡器收在“更多”里：不是默认值时图标变色，免得忘了还开着
+        MoreIcon.Foreground = _eqChanged || _rateChanged ? on : ThemeService.Brush(this, "TextFillColorPrimaryBrush");
     }
     private static string FormatTime(double seconds)
     {
@@ -329,8 +358,19 @@ public sealed partial class TransportBar : UserControl
         RepeatClicked?.Invoke(this, EventArgs.Empty);
         UiAnimations.Spin(RepeatIcon);              // 循环图标转一圈
     }
-    private void RateBtn_Click(object sender, RoutedEventArgs e) => RateClicked?.Invoke(this, EventArgs.Empty);
-    private void EqBtn_Click(object sender, RoutedEventArgs e) => EqualizerClicked?.Invoke(this, EventArgs.Empty);
+    private void RateItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is RadioMenuFlyoutItem { Tag: string tag })
+            RateSelected?.Invoke(this, double.Parse(tag, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private void ImmersiveItem_Click(object sender, RoutedEventArgs e) => ImmersiveRequested?.Invoke(this, EventArgs.Empty);
+    private void MiniPlayerItem_Click(object sender, RoutedEventArgs e) => MiniPlayerRequested?.Invoke(this, EventArgs.Empty);
+    private void FullscreenItem_Click(object sender, RoutedEventArgs e) => FullscreenRequested?.Invoke(this, EventArgs.Empty);
+    private void TaskbarPlayerItem_Click(object sender, RoutedEventArgs e) => TaskbarPlayerToggled?.Invoke(this, TaskbarPlayerItem.IsChecked);
+    public void SetTaskbarPlayerChecked(bool on) => TaskbarPlayerItem.IsChecked = on;
+
+    private void EqItem_Click(object sender, RoutedEventArgs e) => EqualizerClicked?.Invoke(this, EventArgs.Empty);
 
     private void QueueBtn_Click(object sender, RoutedEventArgs e) => QueueClicked?.Invoke(this, QueueBtn);
 
@@ -343,61 +383,40 @@ public sealed partial class TransportBar : UserControl
         FavoriteClicked?.Invoke(this, EventArgs.Empty);
     }
 
-    private void VolumeBtn_Click(object sender, RoutedEventArgs e)
+    private void MuteBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_isMuted)
-        {
-            _isMuted = false;
-            VolumeSlider.Value = _previousVolume > 0 ? _previousVolume : 80;
-            VolumeIcon.Glyph = "\uE767";
-        }
+        if (_isMuted) VolumeSlider.Value = _previousVolume > 0 ? _previousVolume : 80;
         else
         {
             _previousVolume = VolumeSlider.Value;
-            _isMuted = true;
             VolumeSlider.Value = 0;
-            VolumeIcon.Glyph = "\uE74F";
         }
+    }
+
+    /// <summary>鼠标停在音量图标上滚动滚轮，直接调音量。</summary>
+    private void VolumeBtn_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        int delta = e.GetCurrentPoint(VolumeBtn).Properties.MouseWheelDelta;
+        VolumeSlider.Value = Math.Clamp(VolumeSlider.Value + Math.Sign(delta) * 5, 0, 100);
+        e.Handled = true;
     }
 
     private void VolumeSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
-        float vol = (float)(VolumeSlider.Value / 100.0);
-        int pct = (int)VolumeSlider.Value;
-        if (VolumePctText != null)
-        {
-            VolumePctText.Text = $"{pct}%";
-        }
-
-        if (VolumeSlider.Value == 0)
-        {
-            VolumeIcon.Glyph = "\uE74F";
-            _isMuted = true;
-        }
-        else if (VolumeSlider.Value < 33)
-        {
-            VolumeIcon.Glyph = "\uE992";
-            _isMuted = false;
-        }
-        else if (VolumeSlider.Value < 66)
-        {
-            VolumeIcon.Glyph = "\uE993";
-            _isMuted = false;
-        }
-        else
-        {
-            VolumeIcon.Glyph = "\uE767";
-            _isMuted = false;
-        }
-
-        UserVolumeChanged?.Invoke(this, vol);
+        double v = VolumeSlider.Value;
+        _isMuted = v == 0;
+        string glyph = v == 0 ? "\uE74F" : v < 33 ? "\uE992" : v < 66 ? "\uE993" : "\uE767";
+        if (VolumeIcon != null) VolumeIcon.Glyph = glyph;
+        if (MuteIcon != null) MuteIcon.Glyph = glyph;
+        if (VolumePctText != null) VolumePctText.Text = $"{(int)v}%";
+        UserVolumeChanged?.Invoke(this, (float)(v / 100.0));
     }
 
     private void TimelineSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (_isUserDragging)
         {
-            CurrentTimeText.Text = FormatTime(e.NewValue);
+            ShowTime(FormatTime(e.NewValue));
             if (TimelineSlider.Maximum > 0) Waveform.SetProgress(e.NewValue / TimelineSlider.Maximum);
         }
     }

@@ -10,15 +10,15 @@
     UseLayoutRounding="True"
     mc:Ignorable="d">
 
-    <Grid Width="340" VerticalAlignment="Center">
-        <StackPanel Spacing="18">
+    <Grid x:Name="CardRoot" Width="300" VerticalAlignment="Center">
+        <StackPanel Spacing="16">
 
             <!-- 1. 黑胶唱片 + 艺术封套联动舞台 (280x280 核心区域) -->
             <Grid
                 x:Name="StageBox"
-                Width="320"
+                Width="300"
                 Height="270"
-                HorizontalAlignment="Center">
+                HorizontalAlignment="Left">
 
                 <!-- [底层] 黑胶唱片。结构：
                      · VinylDisc 整体负责滑出 / 收回和淡入淡出，本身不旋转；
@@ -85,7 +85,7 @@
                     Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
-                    CornerRadius="14"
+                    CornerRadius="8"
                     PointerCanceled="JacketCard_PointerExited"
                     PointerExited="JacketCard_PointerExited"
                     PointerMoved="JacketCard_PointerMoved">
@@ -102,14 +102,14 @@
                         </Grid>
 
                         <!-- 高清专辑封面图 (圆角剪裁平滑淡入) -->
-                        <Border CornerRadius="13">
+                        <Border CornerRadius="7">
                             <Grid>
                                 <Image
                                     x:Name="CoverImage"
                                     Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"
                                     Visibility="Collapsed" />
                                 <!-- 动态封面（网易云）：视频出画面后盖在静态封面上 -->
-                                <controls:DynamicCoverView x:Name="DynamicCover" ClipRadius="13" />
+                                <controls:DynamicCoverView x:Name="DynamicCover" ClipRadius="7" />
                                 <!-- 切歌时盖在上面的旧封面，淡出后隐藏 -->
                                 <Image
                                     x:Name="OldCoverImage"
@@ -131,7 +131,7 @@
                             Background="#99000000"
                             BorderThickness="0"
                             Click="MvButton_Click"
-                            CornerRadius="6"
+                            CornerRadius="4"
                             ToolTipService.ToolTip="播放 MV"
                             Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal" Spacing="4">
@@ -143,7 +143,7 @@
                         <!-- 鼠标悬停时的高光：圆心跟着鼠标走 -->
                         <Border
                             x:Name="TiltShine"
-                            CornerRadius="13"
+                            CornerRadius="7"
                             IsHitTestVisible="False"
                             Opacity="0">
                             <Border.Background>
@@ -166,16 +166,37 @@
             <!-- 2. 曲目元数据信息 (文字入场动效) -->
             <StackPanel
                 x:Name="MetaInfoPanel"
-                Margin="4,0,4,0"
-                Spacing="5">
+                Spacing="4">
 
-                <TextBlock
-                    x:Name="TitleText"
-                    FontSize="20"
-                    FontWeight="SemiBold"
-                    Text="暂无播放曲目"
-                    TextTrimming="CharacterEllipsis"
-                    TextWrapping="NoWrap" />
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="TitleText"
+                        VerticalAlignment="Center"
+                        FontSize="22"
+                        FontWeight="SemiBold"
+                        Text="暂无播放曲目"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="NoWrap" />
+                    <Button
+                        x:Name="FavoriteBtn"
+                        Grid.Column="1"
+                        Width="34"
+                        Height="34"
+                        Margin="0,0,-8,0"
+                        Padding="0"
+                        AutomationProperties.Name="添加到我喜欢"
+                        Click="FavoriteBtn_Click"
+                        CornerRadius="4"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="添加到我喜欢"
+                        Visibility="Collapsed">
+                        <FontIcon x:Name="FavoriteIcon" FontSize="17" Glyph="&#xEB51;" />
+                    </Button>
+                </Grid>
 
                 <TextBlock
                     x:Name="ArtistText"
@@ -199,7 +220,7 @@
                         x:Name="CommentsButton"
                         Grid.Column="2"
                         Height="24"
-                        Margin="8,0,0,0"
+                        Margin="8,0,-8,0"
                         Padding="8,0,8,0"
                         VerticalAlignment="Center"
                         AutomationProperties.Name="网易云热评"
@@ -248,7 +269,7 @@
             <Canvas
                 x:Name="SpectrumCanvas"
                 Height="32"
-                Margin="6,6,6,0"
+                Margin="0,2,0,0"
                 HorizontalAlignment="Stretch"
                 SizeChanged="SpectrumCanvas_SizeChanged" />
         </StackPanel>

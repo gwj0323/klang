@@ -149,8 +149,29 @@
                                           SelectionChanged="BackdropComboBox_SelectionChanged">
                                     <ComboBoxItem Content="云母 (Mica)" Tag="mica" />
                                     <ComboBoxItem Content="亚克力 (Acrylic)" Tag="acrylic" />
+                                    <ComboBoxItem Content="专辑封面" Tag="cover" />
                                 </ComboBox>
                             </Grid>
+                            <!-- 只在选了“专辑封面”时显示 -->
+                            <StackPanel x:Name="CoverBackdropPanel" Visibility="Collapsed">
+                                <Border Style="{StaticResource Divider}" />
+                                <Grid Style="{StaticResource Row}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource Label}" VerticalAlignment="Center" Text="模糊程度" />
+                                    <Slider x:Name="CoverBlurSlider" Grid.Column="1" Width="160" VerticalAlignment="Center" Maximum="100" Minimum="0" StepFrequency="5"
+                                            AutomationProperties.Name="模糊程度" ValueChanged="CoverBlurSlider_ValueChanged" />
+                                </Grid>
+                                <Border Style="{StaticResource Divider}" />
+                                <Grid Style="{StaticResource Row}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Label}" Text="遮罩强度" />
+                                        <TextBlock Style="{StaticResource Desc}" Text="越强文字越清楚，封面越淡" />
+                                    </StackPanel>
+                                    <Slider x:Name="CoverDimSlider" Grid.Column="1" Width="160" VerticalAlignment="Center" Maximum="90" Minimum="30" StepFrequency="5"
+                                            AutomationProperties.Name="遮罩强度" ValueChanged="CoverDimSlider_ValueChanged" />
+                                </Grid>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -244,6 +265,18 @@
                                             ValueChanged="LyricSizeSlider_ValueChanged" />
                                     <TextBlock x:Name="LyricSizeText" Width="28" VerticalAlignment="Center" FontSize="12" TextAlignment="Right" />
                                 </StackPanel>
+                            </Grid>
+                            <Border Style="{StaticResource Divider}" />
+                            <Grid Style="{StaticResource Row}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Style="{StaticResource Label}" Text="歌词对齐" />
+                                    <TextBlock Style="{StaticResource Desc}" Text="主界面歌词的对齐方式；沉浸模式始终居中" />
+                                </StackPanel>
+                                <ComboBox x:Name="LyricAlignBox" Grid.Column="1" Width="120" VerticalAlignment="Center" SelectionChanged="LyricAlignBox_SelectionChanged">
+                                    <ComboBoxItem Content="左对齐" Tag="left" />
+                                    <ComboBoxItem Content="居中" Tag="center" />
+                                </ComboBox>
                             </Grid>
                             <Border Style="{StaticResource Divider}" />
                             <Grid Style="{StaticResource Row}">

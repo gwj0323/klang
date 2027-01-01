@@ -48,7 +48,8 @@ public sealed partial class MainWindow : Window
 
         // 0. 恢复持久化设置（窗口、主题、材质、音量与音效）
         var st = State;
-        AppWindow.Resize(new SizeInt32(Math.Max(900, st.WindowWidth), Math.Max(600, st.WindowHeight)));
+        var min = ApplyMinWindowSize();
+        AppWindow.Resize(new SizeInt32(Math.Max(min.Width, st.WindowWidth), Math.Max(min.Height, st.WindowHeight)));
         if (st.WindowMaximized && AppWindow.Presenter is OverlappedPresenter op) op.Maximize();
 
         AudioEngineService.Instance.LoadSettingsFromState(st);
@@ -62,6 +63,7 @@ public sealed partial class MainWindow : Window
         UiAnimations.AttachFade(LeftNavPane, 0f);
         LeftNavPane.TabChanged += (s, tab) => UpdateRail(tab);
         UpdateRail("all");
+        if (HasFluentGlyph(0xF4A5)) RailDiscoverIcon.Glyph = "\uF4A5";
         ((FrameworkElement)Content).ActualThemeChanged += (s, e) => UpdateRail(_railTab);
         ThemeService.AccentChanged += () => UpdateRail(_railTab);
         StageLyricsControl.CalibrationPicked += StageLyricsControl_CalibrationPicked;
@@ -137,7 +139,7 @@ public sealed partial class MainWindow : Window
             {
                 // “暂无歌词”之类的占位行不显示，改显示歌手
                 var line = StageLyricsControl.Lyrics[activeIdx];
-                BottomTransportBar.UpdateLyricSnippet(line.EndTime >= 9000 ? (_currentTrack?.Artist ?? "") : line.Text);
+                BottomTransportBar.UpdateLyricLine(line.EndTime >= 9000 ? (_currentTrack?.Artist ?? "") : line.Text);
                 if (_miniPlayerWindow != null && _miniPlayerWindow.AppWindow.IsVisible)
                     _miniPlayerWindow.UpdateLyric(line.EndTime >= 9000 ? "" : line.Text);
             }
@@ -236,7 +238,7 @@ public sealed partial class MainWindow : Window
 
         LeftNavPane.TrackRemoved += (s, track) =>
         {
-            if (_currentTrack == track) { track.IsCurrent = false; _currentTrack = null; LoadDynamicCover(null); }
+            if (_currentTrack == track) { track.IsCurrent = false; _currentTrack = null; LoadDynamicCover(null); UpdateCoverBackdrop(); }
             _taskbarPlayerWindow?.UpdateTrack(_currentTrack);
         };
 
@@ -284,16 +286,9 @@ public sealed partial class MainWindow : Window
             SavePlayMode();
         };
 
-        BottomTransportBar.RateClicked += (s, e) =>
+        BottomTransportBar.RateSelected += (s, rate) =>
         {
-            _playbackRate = _playbackRate switch
-            {
-                1.0 => 1.25,
-                1.25 => 1.5,
-                1.5 => 2.0,
-                2.0 => 0.75,
-                _ => 1.0
-            };
+            _playbackRate = rate;
             AudioEngineService.Instance.PlaybackRate = _playbackRate;
             State.PlaybackRate = _playbackRate;
             StateService.Instance.RequestSave();
@@ -310,6 +305,13 @@ public sealed partial class MainWindow : Window
         {
             if (_currentTrack != null) ToggleFavorite(_currentTrack, fromTransport: true);
         };
+
+        BottomTransportBar.FavoriteChanged += on => StageCoverCard.SetFavorite(on);
+        StageCoverCard.FavoriteClicked += (s, e) => { if (_currentTrack != null) ToggleFavorite(_currentTrack); };
+        BottomTransportBar.ImmersiveRequested += (s, e) => ToggleImmersive();
+        BottomTransportBar.MiniPlayerRequested += (s, e) => ToggleMiniPlayer();
+        BottomTransportBar.FullscreenRequested += (s, e) => ToggleFullscreen();
+        BottomTransportBar.TaskbarPlayerToggled += (s, on) => SetTaskbarPlayerEnabled(on);
 
         BottomTransportBar.QueueClicked += (s, anchor) =>
             QueueFlyout.Show(anchor, () => LeftNavPane.Queue, LeftNavPane.UpNext, _currentTrack,
@@ -355,6 +357,8 @@ public sealed partial class MainWindow : Window
             if (rootElement is FrameworkElement fe)
             {
                 fe.Loaded += async (s, e) => await RestoreLibraryAsync();
+                // 拖到缩放比例不同的显示器，或改了系统缩放：最小尺寸按新的比例重算
+                fe.Loaded += (s, e) => fe.XamlRoot.Changed += (r, a) => ApplyMinWindowSize();
             }
         }
 
@@ -401,7 +405,7 @@ public sealed partial class MainWindow : Window
         try
         {
             Dialogs.SettingsDialog.DynamicCoverSettingChanged += () => LoadDynamicCover(_currentTrack);
-            Dialogs.SettingsDialog.EasterEggChanged += on => { StageCoverCard.SetEasterEggVisible(on); UpdateEasterEgg(); ApplyMikuAccent(); };
+            Dialogs.SettingsDialog.EasterEggChanged += on => { StageCoverCard.SetEasterEggVisible(on); LayoutStage(); UpdateEasterEgg(); ApplyMikuAccent(); };
             StageCoverCard.SetEasterEggVisible(State.EasterEgg);
             StageCoverCard.SetEasterEggBirthday(IsMikuDay());
             UpdateEasterEgg();
@@ -482,6 +486,7 @@ public sealed partial class MainWindow : Window
                 LeftNavPane.RefreshView();
             };
             lib.StartWatching(DispatcherQueue);
+            _ = lib.MaintainCoversAsync();   // 整理封面缓存：清掉没用的，旧缓存转换成相同的只存一份
         }
         catch (Exception ex)
         {
@@ -516,6 +521,25 @@ public sealed partial class MainWindow : Window
             _preChosenNext = null;
             _prefetchFromId = null;
         }
+    }
+
+    // 再小的话，侧栏之外就放不下歌词，底栏的按钮也会挤到一起
+    private const int MinWindowWidth = 800, MinWindowHeight = 560;   // 按 100% 缩放计
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    /// <summary>限制窗口能缩到多小，返回换算成物理像素的最小尺寸。屏幕本身更小时以屏幕为准。</summary>
+    private SizeInt32 ApplyMinWindowSize()
+    {
+        double scale = Math.Max(1.0, GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0);
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        var min = new SizeInt32(Math.Min((int)(MinWindowWidth * scale), work.Width), Math.Min((int)(MinWindowHeight * scale), work.Height));
+        if (AppWindow.Presenter is OverlappedPresenter op && (op.PreferredMinimumWidth != min.Width || op.PreferredMinimumHeight != min.Height))
+        {
+            op.PreferredMinimumWidth = min.Width;
+            op.PreferredMinimumHeight = min.Height;
+        }
+        return min;
     }
 
     private SessionEndHook? _sessionEnd;   // 留住引用：窗口过程的回调不能被回收
@@ -583,21 +607,28 @@ public sealed partial class MainWindow : Window
     private void StageGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         bool narrow = e.NewSize.Width < NarrowStageWidth;
+        LayoutStage();
         if (narrow == _stageNarrow) return;
         _stageNarrow = narrow;
         StageCoverCard.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
         StageCoverColumn.Width = narrow ? new GridLength(0) : GridLength.Auto;
-        StageGrid.ColumnSpacing = narrow ? 0 : 48;
+        StageGrid.ColumnSpacing = narrow ? 0 : 40;
         StageGrid.Padding = narrow ? new Thickness(28, 16, 24, 16) : new Thickness(46, 24, 42, 24);
-        NarrowHeader.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
-        UpdateNarrowHeader(_currentTrack);
+        UpdateBarInfo();
     }
 
-    private void UpdateNarrowHeader(TrackItem? track)
+    /// <summary>大封面看不到时（窄窗口、封面画廊盖着）底栏才显示小封面和歌名。</summary>
+    private void UpdateBarInfo() =>
+        BottomTransportBar.SetInfoVisible(_stageNarrow || GalleryLayer.Visibility == Visibility.Visible);
+
+    /// <summary>封面尽量大：不超过舞台宽度的 46%（给歌词留位置），也不超过去掉文字、频谱后剩下的高度。</summary>
+    private void LayoutStage()
     {
-        NarrowTitle.Text = track == null ? L.T("暂无播放曲目") : (string.IsNullOrWhiteSpace(track.Title) ? L.T("未命名曲目") : track.Title);
-        NarrowArtist.Text = track == null ? "" : track.Artist;
-        NarrowCover.Source = track?.CoverThumb;
+        double w = StageGrid.ActualWidth, h = StageGrid.ActualHeight;
+        if (w < NarrowStageWidth || h <= 0) return;
+        double text = 184;                              // 标题、歌手、徽标、频谱和间距
+        double margin = State.EasterEgg ? 166 : 48;     // 彩蛋小人坐在封面上边，要给它留出头顶的空间
+        StageCoverCard.SetSize(Math.Floor(Math.Clamp(Math.Min((w - 88 - 40) * 0.46, h - margin - text), 220, 560)));
     }
 
     #endregion
@@ -678,6 +709,7 @@ public sealed partial class MainWindow : Window
         track.IsCurrent = true;
 
         StageCoverCard.UpdateTrack(track);
+        UpdateCoverBackdrop();
         UpdateMvButton(track);
         UpdateEasterEgg();
         UpdateEasterEggTrack(track);
@@ -686,7 +718,6 @@ public sealed partial class MainWindow : Window
         if (autoPlay && State.EasterEgg) StageCoverCard.GreetEasterEgg();   // 切歌时小人打个招呼（启动恢复时不打）
         LoadDynamicCover(track);
         UpdateTrayTip();
-        UpdateNarrowHeader(track);
         // CUE 分轨暂不加载整轨歌词（整轨 .lrc 与分轨时间轴不一致）
         StageLyricsControl.CalibrationMode = false;
         LoadLyricOffset(track);
@@ -1349,6 +1380,7 @@ public sealed partial class MainWindow : Window
     {
         if (_currentTrack != track) return;
         StageCoverCard.UpdateTrack(track);
+        UpdateCoverBackdrop();
         BottomTransportBar.UpdateTrackState(track.Title, track.Artist, track.CoverPath);
         if (_onlineStatus.Length > 0) BottomTransportBar.UpdateLyricSnippet(_onlineStatus);
         if (ImmersiveLayer.IsOpen) ImmersiveLayer.SetTrack(track);
@@ -1832,13 +1864,17 @@ public sealed partial class MainWindow : Window
 
     #region 对话框 / 窗口
 
+    /// <summary>“专辑封面”背景跟着当前歌曲换。</summary>
+    private void UpdateCoverBackdrop() => CoverBackdrop.SetCover(_currentTrack?.CoverPath, _currentTrack?.IsOnline == true);
+
     private void ApplyBackdrop(string material)
     {
         this.SystemBackdrop = material switch
         {
             "acrylic" => new DesktopAcrylicBackdrop(),
-            _ => new MicaBackdrop()   // 旧版本保存的 "solid"（已移除）也按云母处理
+            _ => new MicaBackdrop()   // 旧版本保存的 "solid"（已移除）也按云母处理；"cover" 没有封面可用时露出的也是云母
         };
+        CoverBackdrop.SetEnabled(material == "cover");
     }
 
     private async System.Threading.Tasks.Task OpenEqualizerDialogAsync()
@@ -1874,6 +1910,7 @@ public sealed partial class MainWindow : Window
         _isSidebarOpen = open;
         State.SidebarCollapsed = !open;
         StateService.Instance.RequestSave();
+        RailSearchBtn.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
         AnimateSidebar(open ? SidebarOpenWidth : SidebarRailWidth, animate: IsLoaded());
     }
 
@@ -1953,6 +1990,21 @@ public sealed partial class MainWindow : Window
         LeftNavPane.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>系统的图标字体里有没有这个图标：星光图标较新，Windows 10 的字体里没有，会显示成方块，那时保留灯泡图标。</summary>
+    private static bool HasFluentGlyph(uint code)
+    {
+        try
+        {
+            using var system = Microsoft.Graphics.Canvas.Text.CanvasFontSet.GetSystemFontSet();
+            using var found = system.GetMatchingFonts(new[]
+            {
+                new Microsoft.Graphics.Canvas.Text.CanvasFontProperty(Microsoft.Graphics.Canvas.Text.CanvasFontPropertyIdentifier.FamilyName, "Segoe Fluent Icons", "")
+            });
+            return found.Fonts.Any(f => f.HasCharacter(code));
+        }
+        catch { return false; }
+    }
+
     /// <summary>竖排图标栏：高亮当前分页。</summary>
     private string _railTab = "all";
 
@@ -1967,7 +2019,11 @@ public sealed partial class MainWindow : Window
         {
             bool sel = tag == tab;
             btn.Background = sel ? selBg : null;
-            if (btn.Content is StackPanel { Children: [FontIcon icon, ..] }) icon.Foreground = sel ? accent : normal;
+            if (btn.Content is StackPanel { Children: [FontIcon icon, ..] })
+            {
+                icon.Foreground = sel ? accent : normal;
+                if (tag == "fav") icon.Glyph = sel ? "\uEB52" : "\uEB51";   // 选中时用实心的爱心
+            }
         }
     }
 
@@ -2031,11 +2087,6 @@ public sealed partial class MainWindow : Window
         DesktopLyricItem.IsChecked = _isDesktopLyricVisible;
     }
 
-    private void MiniPlayerBtn_Click(object sender, RoutedEventArgs e) => ToggleMiniPlayer();
-
-    private void TaskbarPlayerItem_Click(object sender, RoutedEventArgs e) =>
-        SetTaskbarPlayerEnabled(TaskbarPlayerItem.IsChecked);
-
     private void SetTaskbarPlayerEnabled(bool enabled)
     {
         if (enabled && _taskbarPlayerWindow == null)
@@ -2056,7 +2107,7 @@ public sealed partial class MainWindow : Window
             _taskbarPlayerWindow.DismissRequested += (s, e) => SetTaskbarPlayerEnabled(false);
         }
         State.TaskbarPlayerEnabled = enabled;
-        TaskbarPlayerItem.IsChecked = enabled;
+        BottomTransportBar.SetTaskbarPlayerChecked(enabled);
         StateService.Instance.RequestSave();
         if (!enabled)
         {
@@ -2152,11 +2203,21 @@ public sealed partial class MainWindow : Window
     private void LyricMenu_Opening(object? sender, object e)
     {
         UpdateAiLyricMenu();
+        AlignCenterItem.IsChecked = State.LyricAlign == "center";
+        AlignLeftItem.IsChecked = State.LyricAlign != "center";
         SwapPairsItem.IsEnabled = StageLyricsControl.HasPairedLines;
         SwapPairsItem.IsChecked = StageLyricsControl.SwapPairs;
         ToolTipService.SetToolTip(SwapPairsItem, SwapPairsItem.IsEnabled
             ? L.T("双语歌词把原文和翻译认反时使用，按歌曲记住")
             : L.T("当前歌词没有同一时间写成两行的双语歌词"));
+    }
+
+    private void AlignItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not RadioMenuFlyoutItem { Tag: string align }) return;
+        State.LyricAlign = align;
+        StateService.Instance.RequestSave();
+        LyricsStageControl.NotifyAlignChanged();
     }
 
     private void SwapPairsItem_Click(object sender, RoutedEventArgs e)
@@ -2359,7 +2420,6 @@ public sealed partial class MainWindow : Window
         else engine.ForgetSuspended();
     }
 
-    private void ImmersiveBtn_Click(object sender, RoutedEventArgs e) => ToggleImmersive();
 
     // ---------------- 封面画廊 ----------------
 
@@ -2375,12 +2435,14 @@ public sealed partial class MainWindow : Window
         GalleryLayer.Load(LibraryService.Instance.Tracks);
         GalleryLayer.SetCurrent(_currentTrack);
         GalleryLayer.Visibility = Visibility.Visible;
+        UpdateBarInfo();
         GalleryLayer.PlayOpenAnimation();
     }
 
     private void CloseGallery()
     {
         GalleryLayer.Visibility = Visibility.Collapsed;
+        UpdateBarInfo();
         GalleryLayer.ReleaseImages();   // 几十上百张封面，关掉后不必一直占着内存
         ScheduleMemoryTrim();
     }
@@ -2530,6 +2592,7 @@ public sealed partial class MainWindow : Window
     private void ExitFullscreen()
     {
         AppWindow.SetPresenter(AppWindowPresenterKind.Default);
+        ApplyMinWindowSize();
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
@@ -2549,7 +2612,6 @@ public sealed partial class MainWindow : Window
 
     #endregion
 
-    private void FullscreenBtn_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
     private void ToggleFullscreen()
     {
@@ -2581,6 +2643,7 @@ public sealed partial class MainWindow : Window
             dialog.Closed += (_, _) => FinishHorizonPreview();
             dialog.HorizonStatus = () => _horizonStatus;
             dialog.BackdropChanged += ApplyBackdrop;
+            dialog.CoverBackdropChanged += CoverBackdrop.Refresh;
             dialog.ThemeChanged += theme =>
             {
                 ThemeService.Apply(this, theme);

@@ -139,7 +139,9 @@ public class AppState
     public string AutoMix { get; set; } = "roam";           // 节拍对齐的自动混音：off | roam（仅漫游模式）| all
     public string Language { get; set; } = "auto";          // auto（跟随系统）| zh-CN | en | Languages 文件夹里其他语言
     public string Theme { get; set; } = "system";          // system | light | dark
-    public string BackdropMaterial { get; set; } = "mica"; // mica | acrylic（旧版本的 solid 按 mica 处理）
+    public string BackdropMaterial { get; set; } = "mica"; // mica | acrylic | cover（模糊的专辑封面）；旧版本的 solid 按 mica 处理
+    public int CoverBackdropBlur { get; set; } = 30;       // 专辑封面背景的模糊程度 0–100
+    public int CoverBackdropDim { get; set; } = 45;        // 专辑封面背景上遮罩的强度 30–90
     public bool SidebarCollapsed { get; set; }
     public int LyricFontSize { get; set; } = 22;
     public bool ShowVinylDisc { get; set; } = false;        // 播放时封面后面滑出旋转的黑胶唱片
@@ -149,6 +151,7 @@ public class AppState
     public string WeatherCity { get; set; } = "";           // 显示用的城市名
     public double? WeatherLat { get; set; }
     public double? WeatherLon { get; set; }
+    public string LyricAlign { get; set; } = "left";      // 主界面歌词：left 左对齐 | center 居中（沉浸模式固定居中）
     public bool LyricDepthBlur { get; set; } = true;      // 歌词景深模糊（离当前句越远越模糊）
     public bool LyricWordMotion { get; set; } = true;      // 逐字歌词：唱到的字上移、长音辉光
     public bool LyricZoomEmphasis { get; set; } = true;   // 歌词“放大强调”（当前句放大、远处缩小）；Win2D 逐帧按真实字号绘制，放大也锐利

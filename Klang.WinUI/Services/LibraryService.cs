@@ -20,7 +20,7 @@ internal partial class LibraryJsonContext : JsonSerializerContext
 {
 }
 
-public class LibraryService
+public partial class LibraryService
 {
     private static readonly Lazy<LibraryService> _instance = new(() => new LibraryService());
     public static LibraryService Instance => _instance.Value;
@@ -30,7 +30,6 @@ public class LibraryService
         ".flac", ".wav", ".ape", ".mp3", ".m4a", ".aac", ".ogg", ".wma"
     };
 
-    private readonly string _coversCacheDir;
 
     /// <summary>当前曲库（含恢复自磁盘的曲目），UI 线程访问。</summary>
     public List<TrackItem> Tracks { get; } = new();
@@ -41,11 +40,6 @@ public class LibraryService
 
     public LibraryService()
     {
-        _coversCacheDir = Path.Combine(
-            StateService.ResolveDataDirectory(),
-            "CoversCache"
-        );
-        Directory.CreateDirectory(_coversCacheDir);
         _libraryPath = Path.Combine(StateService.ResolveDataDirectory(), "library.json");
     }
 
@@ -96,6 +90,7 @@ public class LibraryService
         {
             var list = new List<TrackItem>();
             var missing = new List<SavedTrack>();
+            var lost = new List<TrackItem>();
             foreach (var s in saved)
             {
                 if (string.IsNullOrEmpty(s.FilePath)) continue;
@@ -117,6 +112,8 @@ public class LibraryService
                     if (s.CueTrackNum > 0 || (s.FileMtimeTicks == mtime && s.Duration > 0 && !string.IsNullOrEmpty(s.Title)))
                     {
                         track = FromSaved(s);
+                        // 记着有封面、但缓存文件不见了（比如用户手动删了缓存文件夹）：稍后在后台重新取
+                        if (!string.IsNullOrEmpty(s.CoverPath) && track.OriginalCoverPath == null) lost.Add(track);
                     }
                     else
                     {
@@ -139,13 +136,14 @@ public class LibraryService
 
                 if (track != null) list.Add(track);
             }
-            return (list, missing);
+            return (list, missing, lost);
         });
 
         Tracks.Clear();
         _unavailable.Clear();
         Tracks.AddRange(restored.list);
         foreach (var m in restored.missing) _unavailable[m.TrackId] = m;
+        _lostCovers = restored.lost;
         Reindex();
 
         // 迁移：曲库搬到 library.json，player_state.json 里清空（先留一份迁移前的备份）
@@ -1314,7 +1312,7 @@ public class LibraryService
             var pic = tag?.Pictures?.FirstOrDefault(p => p.Type != TagLib.PictureType.NotAPicture && LooksLikeImage(p.Data?.Data));
             if (pic != null)
             {
-                coverPath = SaveCoverToCache(pic, filePath);
+                coverPath = CoverStore.Save(pic.Data.Data);
             }
 
             // 若无内嵌封面，检测同目录下常见封面图文件 (cover.jpg, folder.jpg 等)
@@ -1409,29 +1407,6 @@ public class LibraryService
             return fs.Read(head, 0, 12) == 12 && LooksLikeImage(head);
         }
         catch { return false; }
-    }
-
-    private string? SaveCoverToCache(TagLib.IPicture picture, string audioFilePath)
-    {
-        try
-        {
-            using var sha = SHA256.Create();
-            var hash = Convert.ToHexString(sha.ComputeHash(Encoding.UTF8.GetBytes(audioFilePath))).Substring(0, 16);
-            string ext = picture.MimeType.Contains("png") ? ".png" : ".jpg";
-            string cachePath = Path.Combine(_coversCacheDir, $"cover_{hash}{ext}");
-
-            // 以前可能存过打不开的数据（见上面的 GEOB），不是图片就覆盖掉
-            if (!File.Exists(cachePath) || !FileLooksLikeImage(cachePath))
-            {
-                File.WriteAllBytes(cachePath, picture.Data.Data);
-            }
-
-            return cachePath;
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     #endregion

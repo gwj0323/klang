@@ -10,6 +10,7 @@ namespace Klang_WinUI.Dialogs;
 public sealed partial class SettingsDialog : ContentDialog
 {
     public event Action<string>? BackdropChanged;
+    public event Action? CoverBackdropChanged;
     public event Action<string>? ThemeChanged;
     public event Action<int>? LyricFontSizeChanged;
     /// <summary>曲库内容被设置页改变（重新扫描 / 清空）。</summary>
@@ -32,6 +33,9 @@ public sealed partial class SettingsDialog : ContentDialog
 
         SelectByTag(ThemeComboBox, State.Theme, "system");
         SelectByTag(BackdropComboBox, State.BackdropMaterial, "mica");
+        CoverBackdropPanel.Visibility = State.BackdropMaterial == "cover" ? Visibility.Visible : Visibility.Collapsed;
+        CoverBlurSlider.Value = Math.Clamp(State.CoverBackdropBlur, 0, 100);
+        CoverDimSlider.Value = Math.Clamp(State.CoverBackdropDim, 30, 90);
         SelectByTag(LatencyComboBox, State.WasapiLatencyMs.ToString(), "50");
         SelectByTag(AutoMixComboBox, State.AutoMix, "roam");
         SelectByTag(AutoMixLengthComboBox, State.AutoMixLength, "normal");
@@ -44,6 +48,7 @@ public sealed partial class SettingsDialog : ContentDialog
         ExclusiveSwitch.IsOn = State.WasapiExclusive;
         BypassSwitch.IsOn = State.BypassDsp;
         LyricZoomSwitch.IsOn = State.LyricZoomEmphasis;
+        SelectByTag(LyricAlignBox, State.LyricAlign, "left");
         LyricBlurSwitch.IsOn = State.LyricDepthBlur;
         WaveformSwitch.IsOn = State.WaveformSeekBar;
         VinylDiscSwitch.IsOn = State.ShowVinylDisc;
@@ -241,6 +246,14 @@ public sealed partial class SettingsDialog : ContentDialog
         State.BypassDsp = BypassSwitch.IsOn;
         AudioEngineService.Instance.BypassDsp = BypassSwitch.IsOn;   // 立即生效
         StateService.Instance.RequestSave();
+    }
+
+    private void LyricAlignBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || TagOf(LyricAlignBox) is not string align) return;
+        State.LyricAlign = align;
+        StateService.Instance.RequestSave();
+        Controls.LyricsStageControl.NotifyAlignChanged();
     }
 
     private void LyricZoomSwitch_Toggled(object sender, RoutedEventArgs e)
@@ -565,8 +578,25 @@ public sealed partial class SettingsDialog : ContentDialog
     {
         if (_loading || TagOf(BackdropComboBox) is not string tag) return;
         State.BackdropMaterial = tag;
+        CoverBackdropPanel.Visibility = tag == "cover" ? Visibility.Visible : Visibility.Collapsed;
         StateService.Instance.RequestSave();
         BackdropChanged?.Invoke(tag);
+    }
+
+    private void CoverBlurSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_loading) return;
+        State.CoverBackdropBlur = (int)Math.Round(e.NewValue);
+        StateService.Instance.RequestSave();
+        CoverBackdropChanged?.Invoke();
+    }
+
+    private void CoverDimSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_loading) return;
+        State.CoverBackdropDim = (int)Math.Round(e.NewValue);
+        StateService.Instance.RequestSave();
+        CoverBackdropChanged?.Invoke();
     }
 
     private void LyricSizeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)

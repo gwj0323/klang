@@ -31,10 +31,13 @@ public class TrackItem : System.ComponentModel.INotifyPropertyChanged
             _isCurrent = value;
             Raise(nameof(IsCurrent));
             Raise(nameof(CurrentBarVisibility));
+            Raise(nameof(NotCurrentVisibility));
         }
     }
     public Microsoft.UI.Xaml.Visibility CurrentBarVisibility =>
         _isCurrent ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+    public Microsoft.UI.Xaml.Visibility NotCurrentVisibility =>
+        _isCurrent ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
 
     public int Index { get; set; }
     public string Id{ get; set; } = Guid.NewGuid().ToString();
@@ -69,6 +72,9 @@ public class TrackItem : System.ComponentModel.INotifyPropertyChanged
 
     /// <summary>原始封面（从文件提取 / 在线补全 / 云端缓存），不受自定义封面影响；保存曲库时存的是它。</summary>
     public string? OriginalCoverPath => _coverPath;
+
+    /// <summary>封面换了存放位置、图片没变：只改路径，不通知界面（已经显示的图不用重新加载）。</summary>
+    internal void RelocateCover(string path) => _coverPath = path;
 
     /// <summary>自定义封面变了：通知界面重新取封面。</summary>
     public void NotifyCoverChanged()
@@ -186,7 +192,9 @@ public class TrackItem : System.ComponentModel.INotifyPropertyChanged
         get
         {
             if (_isMissing) return L.T("文件丢失：") + FilePath;
-            string s = IsSuspectFake ? FormatBadge + "\n⚠ " + AuthText : FormatBadge;
+            // 列表里不显示时长，歌名也可能被截断：都放在提示里
+            string s = Title + "\n" + DurationStr + (string.IsNullOrEmpty(FormatBadge) ? "" : " · " + FormatBadge);
+            if (IsSuspectFake) s += "\n⚠ " + AuthText;
             if (_bpm > 0) s += "\n♩ " + L.F("{0:0} BPM", _bpm) + (string.IsNullOrEmpty(Camelot) ? "" : $" · {MusicKey} ({Camelot})");
             return s;
         }

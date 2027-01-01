@@ -20,6 +20,9 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- 0. 背景材质选“专辑封面”时：模糊的封面铺满整个窗口，在所有内容下面 -->
+        <controls:CoverBackdropView x:Name="CoverBackdrop" Grid.RowSpan="3" />
+
         <!-- 1. 深度对标 Qt 版 WinUITitleBar (高度 46px，保留右侧 140px 给系统最小化/最大化/关闭按钮) -->
         <Grid
             x:Name="AppTitleBar"
@@ -71,7 +74,7 @@
             <!-- 中间拖拽空白区 -->
             <Border Grid.Column="1" Background="Transparent" />
 
-            <!-- 右侧：歌词菜单 / 视图菜单 / 设置 -->
+            <!-- 右侧：正在进行的模式标志 / 设置 -->
             <StackPanel
                 Grid.Column="2"
                 VerticalAlignment="Center"
@@ -120,7 +123,7 @@
                     AutomationProperties.Name="私人 FM"
                     ToolTipService.ToolTip="私人 FM 播放中">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE95F;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        <FontIcon FontSize="14" Glyph="&#xE704;" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                         <TextBlock FontSize="12" Text="私人 FM" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
                     </StackPanel>
                     <Button.Flyout>
@@ -159,96 +162,6 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
-                <Button AutomationProperties.Name="歌词相关功能"
-                    x:Name="LyricMenuBtn"
-                    Height="32"
-                    Padding="10,0,8,0"
-                    CornerRadius="4"
-                    Style="{StaticResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="歌词相关功能">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE8F1;" />
-                        <TextBlock FontSize="12" Text="歌词" />
-                        <FontIcon FontSize="12" Glyph="&#xE70D;" />
-                    </StackPanel>
-                    <Button.Flyout>
-                        <MenuFlyout Opening="LyricMenu_Opening">
-                            <MenuFlyoutSubItem Text="副行显示">
-                                <RadioMenuFlyoutItem x:Name="SubTransItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="trans" Text="翻译" />
-                                <RadioMenuFlyoutItem x:Name="SubRomaItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="roma" Text="罗马音" />
-                                <RadioMenuFlyoutItem x:Name="SubBothItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="both" Text="翻译 + 罗马音" />
-                                <RadioMenuFlyoutItem x:Name="SubOffItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="off" Text="关" />
-                            </MenuFlyoutSubItem>
-                            <ToggleMenuFlyoutItem
-                                x:Name="SwapPairsItem"
-                                Click="SwapPairsItem_Click"
-                                Text="原文与翻译对调" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="DesktopLyricItem"
-                                Click="DesktopLyricBtn_Click"
-                                KeyboardAcceleratorTextOverride="Ctrl+D"
-                                Text="桌面歌词" />
-                            <MenuFlyoutSeparator />
-                            <MenuFlyoutSubItem x:Name="LyricSyncMenu" Text="歌词时间校准">
-                                <MenuFlyoutItem x:Name="LyricOffsetInfo" IsEnabled="False" Text="当前偏移：0.0 秒" />
-                                <MenuFlyoutItem Click="LyricEarlier_Click" Text="歌词提前 0.5 秒" />
-                                <MenuFlyoutItem Click="LyricLater_Click" Text="歌词延后 0.5 秒" />
-                                <MenuFlyoutItem Click="LyricCalibrate_Click" Text="校准：点击当前演唱的歌词行" />
-                                <MenuFlyoutItem Click="LyricOffsetReset_Click" Text="重置偏移" />
-                                <MenuFlyoutSeparator x:Name="AiAlignSep" Visibility="Collapsed" />
-                                <MenuFlyoutItem x:Name="AiAlignItem" Click="AiAlign_Click" Text="AI 自动校准" Visibility="Collapsed" />
-                            </MenuFlyoutSubItem>
-                            <MenuFlyoutItem Click="LyricChoose_Click" Text="选择歌词…" />
-                            <MenuFlyoutSeparator />
-                            <MenuFlyoutItem
-                                Click="PosterBtn_Click"
-                                Text="生成歌词海报…" />
-                            <!-- AI 功能（设置里开启后才显示） -->
-                            <MenuFlyoutSeparator x:Name="AiLyricSep" Visibility="Collapsed" />
-                            <ToggleMenuFlyoutItem x:Name="KaraokeItem" Click="KaraokeItem_Click" Text="K 歌模式（消除人声）" Visibility="Collapsed" />
-                            <MenuFlyoutItem x:Name="AiTranscribeItem" Click="AiTranscribe_Click" Text="AI 识别歌词" Visibility="Collapsed" />
-                            <MenuFlyoutItem x:Name="AiExportItem" Click="AiExport_Click" Text="导出伴奏和人声…" Visibility="Collapsed" />
-                            <MenuFlyoutItem x:Name="AiCancelItem" Click="AiCancel_Click" Text="取消正在进行的 AI 任务" Visibility="Collapsed" />
-                        </MenuFlyout>
-                    </Button.Flyout>
-                </Button>
-
-                <Button AutomationProperties.Name="窗口与显示模式"
-                    x:Name="ViewMenuBtn"
-                    Height="32"
-                    Padding="10,0,8,0"
-                    CornerRadius="4"
-                    Style="{StaticResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="窗口与显示模式">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE71D;" />
-                        <TextBlock FontSize="12" Text="视图" />
-                        <FontIcon FontSize="12" Glyph="&#xE70D;" />
-                    </StackPanel>
-                    <Button.Flyout>
-                        <MenuFlyout>
-                            <MenuFlyoutItem
-                                Click="ImmersiveBtn_Click"
-                                KeyboardAcceleratorTextOverride="Ctrl+I"
-                                Text="沉浸模式" />
-                            <MenuFlyoutItem
-                                Click="MiniPlayerBtn_Click"
-                                KeyboardAcceleratorTextOverride="Ctrl+M"
-                                Text="迷你窗口" />
-                            <ToggleMenuFlyoutItem
-                                x:Name="TaskbarPlayerItem"
-                                Click="TaskbarPlayerItem_Click"
-                                KeyboardAcceleratorTextOverride="Ctrl+B"
-                                Text="任务栏播放条"
-                                ToolTipService.ToolTip="在任务栏上显示封面、歌词和播放按钮，拖动左侧把手调整位置" />
-                            <MenuFlyoutItem
-                                Click="FullscreenBtn_Click"
-                                KeyboardAcceleratorTextOverride="F11"
-                                Text="全屏" />
-                        </MenuFlyout>
-                    </Button.Flyout>
-                </Button>
-
                 <Button AutomationProperties.Name="偏好设置"
                     x:Name="SettingsBtn"
                     Width="34"
@@ -288,27 +201,28 @@
                     HorizontalAlignment="Left"
                     Spacing="4">
                     <Button x:Name="RailAll" Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="全部" Click="RailTab_Click" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" Tag="all" ToolTipService.ToolTip="全部">
-                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE8F1;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="全部" Visibility="Collapsed" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE8D6;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="全部" Visibility="Collapsed" /></StackPanel>
                     </Button>
                     <Button x:Name="RailFav" Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="喜欢" Click="RailTab_Click" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" Tag="fav" ToolTipService.ToolTip="喜欢">
                         <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xEB51;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="喜欢" Visibility="Collapsed" /></StackPanel>
                     </Button>
                     <Button x:Name="RailAlbums" Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="专辑" Click="RailTab_Click" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" Tag="albums" ToolTipService.ToolTip="专辑">
-                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE93C;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="专辑" Visibility="Collapsed" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE958;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="专辑" Visibility="Collapsed" /></StackPanel>
                     </Button>
                     <Button x:Name="RailPlaylists" Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="歌单" Click="RailTab_Click" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" Tag="playlists" ToolTipService.ToolTip="歌单">
-                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE8FD;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="歌单" Visibility="Collapsed" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE90B;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="歌单" Visibility="Collapsed" /></StackPanel>
                     </Button>
                     <Button x:Name="RailCloud" Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="云端" Click="RailTab_Click" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" Tag="netease" ToolTipService.ToolTip="云端">
                         <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE753;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="云端" Visibility="Collapsed" /></StackPanel>
                     </Button>
                     <Rectangle Height="1" Margin="4,6,4,6" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                    <Button Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="搜索" Click="RailSearch_Click" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="搜索 (Ctrl+F)">
+                    <!-- 搜索：列表上方已有搜索框，只在侧栏收起时显示 -->
+                    <Button x:Name="RailSearchBtn" Visibility="Collapsed" Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="搜索" Click="RailSearch_Click" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="搜索 (Ctrl+F)">
                         <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE721;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="搜索" Visibility="Collapsed" /></StackPanel>
                     </Button>
                     <!-- 发现：看数据 / 换个方式浏览曲库的入口（不是分页，点开是菜单） -->
                     <Button x:Name="RailDiscover" Width="40" HorizontalContentAlignment="Center" Height="40" Padding="0" AutomationProperties.Name="发现" CornerRadius="4" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="发现">
-                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon FontSize="16" Glyph="&#xE9D2;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="发现" Visibility="Collapsed" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="12"><FontIcon x:Name="RailDiscoverIcon" FontSize="16" Glyph="&#xEA80;" /><TextBlock Tag="label" VerticalAlignment="Center" FontSize="13" Text="发现" Visibility="Collapsed" /></StackPanel>
                         <Button.Flyout>
                             <MenuFlyout Placement="RightEdgeAlignedTop" Opening="DiscoverMenu_Opening">
                                 <MenuFlyoutItem x:Name="DiscoverAiItem" Click="DiscoverAi_Click" Text="AI 找歌…" Visibility="Collapsed">
@@ -337,7 +251,7 @@
                 x:Name="StageGrid"
                 Grid.Column="1"
                 Padding="46,24,42,24"
-                ColumnSpacing="48"
+                ColumnSpacing="40"
                 SizeChanged="StageGrid_SizeChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="StageCoverColumn" Width="Auto" />
@@ -351,57 +265,70 @@
                     VerticalAlignment="Center" />
 
                 <Grid Grid.Column="1">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <!-- 窄窗口时：封面收成歌词上方的小头图（宽窗口下隐藏） -->
-                    <Grid
-                        x:Name="NarrowHeader"
-                        Margin="0,0,0,8"
-                        ColumnSpacing="12"
-                        Visibility="Collapsed">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border
-                            Width="56"
-                            Height="56"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            CornerRadius="8">
-                            <Grid>
-                                <FontIcon
-                                    FontSize="22"
-                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                    Glyph="&#xE8D6;" />
-                                <Image x:Name="NarrowCover" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock
-                                x:Name="NarrowTitle"
-                                FontSize="16"
-                                FontWeight="SemiBold"
-                                Text="暂无播放曲目"
-                                TextTrimming="CharacterEllipsis" />
-                            <TextBlock
-                                x:Name="NarrowArtist"
-                                FontSize="13"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- 实时丝滑居中歌词舞台 -->
+                    <!-- 歌词舞台（对齐方式跟随设置） -->
                     <controls:LyricsStageControl
                         x:Name="StageLyricsControl"
-                        Grid.Row="1" />
+                        FollowAlignSetting="True" />
+                    <!-- 歌词菜单：放在歌词区右上角 -->
+                <Button AutomationProperties.Name="歌词相关功能"
+                    x:Name="LyricMenuBtn"
+                    Width="34"
+                    Height="34"
+                    Padding="0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    CornerRadius="4"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="歌词相关功能">
+                    <FontIcon FontSize="15" Glyph="&#xE712;" />
+                    <Button.Flyout>
+                        <MenuFlyout Opening="LyricMenu_Opening">
+                            <MenuFlyoutSubItem Text="副行显示">
+                                <RadioMenuFlyoutItem x:Name="SubTransItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="trans" Text="翻译" />
+                                <RadioMenuFlyoutItem x:Name="SubRomaItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="roma" Text="罗马音" />
+                                <RadioMenuFlyoutItem x:Name="SubBothItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="both" Text="翻译 + 罗马音" />
+                                <RadioMenuFlyoutItem x:Name="SubOffItem" Click="SubModeItem_Click" GroupName="SubMode" Tag="off" Text="关" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSubItem Text="歌词对齐">
+                                <RadioMenuFlyoutItem x:Name="AlignLeftItem" Click="AlignItem_Click" GroupName="LyricAlign" Tag="left" Text="左对齐" />
+                                <RadioMenuFlyoutItem x:Name="AlignCenterItem" Click="AlignItem_Click" GroupName="LyricAlign" Tag="center" Text="居中" />
+                            </MenuFlyoutSubItem>
+                            <ToggleMenuFlyoutItem
+                                x:Name="SwapPairsItem"
+                                Click="SwapPairsItem_Click"
+                                Text="原文与翻译对调" />
+                            <ToggleMenuFlyoutItem
+                                x:Name="DesktopLyricItem"
+                                Click="DesktopLyricBtn_Click"
+                                KeyboardAcceleratorTextOverride="Ctrl+D"
+                                Text="桌面歌词" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutSubItem x:Name="LyricSyncMenu" Text="歌词时间校准">
+                                <MenuFlyoutItem x:Name="LyricOffsetInfo" IsEnabled="False" Text="当前偏移：0.0 秒" />
+                                <MenuFlyoutItem Click="LyricEarlier_Click" Text="歌词提前 0.5 秒" />
+                                <MenuFlyoutItem Click="LyricLater_Click" Text="歌词延后 0.5 秒" />
+                                <MenuFlyoutItem Click="LyricCalibrate_Click" Text="校准：点击当前演唱的歌词行" />
+                                <MenuFlyoutItem Click="LyricOffsetReset_Click" Text="重置偏移" />
+                                <MenuFlyoutSeparator x:Name="AiAlignSep" Visibility="Collapsed" />
+                                <MenuFlyoutItem x:Name="AiAlignItem" Click="AiAlign_Click" Text="AI 自动校准" Visibility="Collapsed" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutItem Click="LyricChoose_Click" Text="选择歌词…" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Click="PosterBtn_Click"
+                                Text="生成歌词海报…" />
+                            <!-- AI 功能（设置里开启后才显示） -->
+                            <MenuFlyoutSeparator x:Name="AiLyricSep" Visibility="Collapsed" />
+                            <ToggleMenuFlyoutItem x:Name="KaraokeItem" Click="KaraokeItem_Click" Text="K 歌模式（消除人声）" Visibility="Collapsed" />
+                            <MenuFlyoutItem x:Name="AiTranscribeItem" Click="AiTranscribe_Click" Text="AI 识别歌词" Visibility="Collapsed" />
+                            <MenuFlyoutItem x:Name="AiExportItem" Click="AiExport_Click" Text="导出伴奏和人声…" Visibility="Collapsed" />
+                            <MenuFlyoutItem x:Name="AiCancelItem" Click="AiCancel_Click" Text="取消正在进行的 AI 任务" Visibility="Collapsed" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
                     <!-- 网易云热门评论（打开时盖住歌词） -->
                     <controls:CommentsPanel
                         x:Name="CommentsLayer"
-                        Grid.Row="1"
                         Visibility="Collapsed" />
                 </Grid>
             </Grid>

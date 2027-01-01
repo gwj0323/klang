@@ -31,7 +31,7 @@ public sealed class PlaylistEntry
     public int Count { get; init; }
     public bool IsSmart { get; init; }
     public bool IsBuiltIn { get; init; }
-    public string Glyph => !IsSmart ? "\uE8FD" : SmartGlyph(Name);
+    public string Glyph => !IsSmart ? "\uE90B" : SmartGlyph(Name);
 
     // 内置智能歌单各用自己的图标（语言切换后名称会变，所以每次现查）
     private static string SmartGlyph(string name) =>
@@ -162,7 +162,10 @@ public sealed partial class NavigationPane : UserControl
         UiAnimations.AttachFade(PlaylistsPanel);
         UiAnimations.AttachFade(CloudView);
         UiAnimations.AttachFade(EmptyStatePanel, 6f);
-        UiAnimations.AttachFade(PlaylistHeader, 0f);
+        CloudView.AttachAccount(CloudAvatar, CloudAccountMenu);
+        CloudView.HeaderChanged += () => { if (_currentTab == "netease") UpdateHeader(); };
+        ActualThemeChanged += (s, e) => UpdateFilterIcon();
+        Loaded += (s, e) => UpdateFilterIcon();
 
         CloudView.TrackInvoked += (list, track) =>
         {
@@ -457,6 +460,41 @@ public sealed partial class NavigationPane : UserControl
     private List<TrackItem>? _presearch;
     private string? _presearchKey;
 
+    /// <summary>标题行：在哪一页（打开歌单、专辑时是它的名字，左边多一个返回），右边只放这一页用得到的按钮。</summary>
+    private void UpdateHeader()
+    {
+        static Visibility Vis(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+        bool cloud = _currentTab == "netease";
+        string? open = _currentTab switch
+        {
+            "netease" => CloudView.OpenTitle,
+            "playlists" => _openPlaylist,
+            "albums" => _openAlbum,
+            _ => null
+        };
+        HeaderTitle.Text = open ?? L.T(_currentTab switch
+        {
+            "fav" => "喜欢", "albums" => "专辑", "playlists" => "歌单", "netease" => "云端", _ => "全部"
+        });
+        HeaderText.FontSize = open != null ? 16 : 20;   // 歌单名往往比较长
+        ToolTipService.SetToolTip(HeaderText, open);
+        BackBtn.Visibility = Vis(open != null);
+        AddFolderBtn.Visibility = Vis(!cloud && open == null && _currentTab != "playlists");
+        NewPlaylistBtn.Visibility = Vis(_currentTab == "playlists" && open == null);
+        ViewOptionsBtn.Visibility = Vis(!cloud);   // 排序 / 筛选只对本地曲库有用
+        CloudAccountBtn.Visibility = Vis(cloud && open == null && CloudView.IsLoggedIn);
+    }
+
+    private void BackBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentTab == "netease") CloudView.GoBack();
+        else PlaylistBackBtn_Click(sender, e);
+    }
+
+    /// <summary>有筛选条件时“整理”图标用强调色，免得忘了列表只显示了一部分。</summary>
+    private void UpdateFilterIcon() =>
+        ViewOptionsIcon.Foreground = FilterActive ? ThemeService.AccentText(this) : ThemeService.Brush(this, "TextFillColorPrimaryBrush");
+
     /// <summary>根据当前标签 / 歌单 / 搜索 / 排序 / 分组重建列表。</summary>
     /// <param name="queryOnly">只改了搜索词（搜索框打字）：复用上次筛选、排好序的结果</param>
     public void RefreshView() => RefreshView(false);
@@ -480,13 +518,11 @@ public sealed partial class NavigationPane : UserControl
         bool inPlaylistOpen = _currentTab == "playlists" && _openPlaylist != null;
         bool inAlbumOpen = _currentTab == "albums" && _openAlbum != null;
 
-        PlaylistHeader.Visibility = (inPlaylistOpen || inAlbumOpen) ? Visibility.Visible : Visibility.Collapsed;
-        PlaylistHeaderText.Text = inAlbumOpen ? _openAlbum! : (_openPlaylist ?? "");
+        UpdateHeader();
+        if (!inPlaylistOpen) PlaylistHintText.Visibility = Visibility.Collapsed;
         PlaylistsPanel.Visibility = inPlaylistList ? Visibility.Visible : Visibility.Collapsed;
         AlbumsGridView.Visibility = inAlbumList ? Visibility.Visible : Visibility.Collapsed;
         TracksListView.Visibility = (inPlaylistList || inAlbumList || inNetease) ? Visibility.Collapsed : Visibility.Visible;
-        AddFolderBtn.Visibility = inNetease ? Visibility.Collapsed : Visibility.Visible;
-        ViewOptionsBtn.Visibility = inNetease ? Visibility.Collapsed : Visibility.Visible;   // 排序 / 筛选只对本地曲库有用
 
         var lib = LibraryService.Instance;
 
@@ -507,7 +543,7 @@ public sealed partial class NavigationPane : UserControl
             }
             DisplayTracks.Clear();
             _listItems.Clear();
-            TrackCountText.Text = L.F("共 {0} 个歌单", _playlistEntries.Count);
+            TrackCountText.Text = _playlistEntries.Count.ToString();
             EmptyStatePanel.Visibility = Visibility.Collapsed;
             return;
         }
@@ -533,7 +569,7 @@ public sealed partial class NavigationPane : UserControl
             }
             DisplayTracks.Clear();
             _listItems.Clear();
-            TrackCountText.Text = L.F("共 {0} 张专辑", _albumEntries.Count);
+            TrackCountText.Text = _albumEntries.Count.ToString();
             EmptyStatePanel.Visibility = Visibility.Collapsed;
             return;
         }
@@ -542,7 +578,7 @@ public sealed partial class NavigationPane : UserControl
         {
             DisplayTracks.Clear();
             _listItems.Clear();
-            TrackCountText.Text = L.T("云端");
+            TrackCountText.Text = "";
             EmptyIcon.Glyph = "";
             EmptyImportBtn.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Collapsed;
@@ -714,8 +750,8 @@ public sealed partial class NavigationPane : UserControl
     private void UpdateEmptyState()
     {
         bool isEmpty = DisplayTracks.Count == 0;
-        TrackCountText.Text = FilterActive ? L.F("共 {0} 首 · 已筛选", DisplayTracks.Count) : L.F("共 {0} 首", DisplayTracks.Count);
-        ViewOptionsText.Text = FilterActive ? L.T("整理 ●") : L.T("整理");
+        TrackCountText.Text = FilterActive ? L.F("{0} · 已筛选", DisplayTracks.Count) : DisplayTracks.Count.ToString();
+        UpdateFilterIcon();
         EmptyStatePanel.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
         TracksListView.Visibility = isEmpty ? Visibility.Collapsed : Visibility.Visible;
 
@@ -788,7 +824,7 @@ public sealed partial class NavigationPane : UserControl
             ScanBar.IsIndeterminate = false;
             ScanBar.Maximum = st.Total;
             ScanBar.Value = st.Done;
-            // 文字要短：工具栏一行还放着“添加”和“整理”
+            // 文字要短：同一行还有标题和按钮
             TrackCountText.Text = L.F("扫描中 {0}/{1}", st.Done, st.Total);
         }
     }
@@ -1062,40 +1098,21 @@ public sealed partial class NavigationPane : UserControl
 
     #region 曲目右键菜单
 
-    // 悬停时封面上浮出播放图标：行 Grid → 第 2 个子元素（封面 Border）→ Grid → 最后一个子元素（HoverPlay）
-    private static UIElement? HoverPlayOf(object sender)
-    {
-        if (sender is Grid row && row.Children.Count > 0 && row.Children[0] is Border b && b.Child is Grid g && g.Children.Count > 0)
-            return g.Children[g.Children.Count - 1];
-        return null;
-    }
-
-    private void TrackRow_PointerEntered(object sender, PointerRoutedEventArgs e)
-    {
-        if (HoverPlayOf(sender) is UIElement el) { el.Opacity = 1; UiAnimations.FadeIn(el, 160); }
-    }
-
-    private void TrackRow_PointerExited(object sender, PointerRoutedEventArgs e)
-    {
-        if (HoverPlayOf(sender) is UIElement el) UiAnimations.OpacityTo(el, 0f, 140);
-        if (sender is FrameworkElement row) UiAnimations.ScaleTo(row, 1f);
-    }
-
-    // 按下时整行轻微缩小，松开恢复
-    private void TrackRow_PointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is FrameworkElement row && e.GetCurrentPoint(row).Properties.IsLeftButtonPressed)
-            UiAnimations.ScaleTo(row, 0.975f, 90);
-    }
-
-    private void TrackRow_PointerReleased(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is FrameworkElement row) UiAnimations.ScaleTo(row, 1f, 220);
-    }
+    private void TrackRow_PointerEntered(object sender, PointerRoutedEventArgs e) => TrackRowHover.Enter(sender, showMore: !_multiSelect);
+    private void TrackRow_PointerExited(object sender, PointerRoutedEventArgs e) => TrackRowHover.Exit(sender);
+    private void TrackRow_PointerPressed(object sender, PointerRoutedEventArgs e) => TrackRowHover.Press(sender, e);
+    private void TrackRow_PointerReleased(object sender, PointerRoutedEventArgs e) => TrackRowHover.Release(sender);
 
     private void TrackThumb_ImageOpened(object sender, RoutedEventArgs e)
     {
         if (sender is UIElement img) UiAnimations.FadeIn(img, 200);
+    }
+
+    /// <summary>悬停时右侧的“…”：内容和右键菜单一样。</summary>
+    private void TrackMore_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TrackItem track } btn && !_multiSelect)
+            TrackRowHover.ShowMenu(btn, BuildTrackMenu(track));
     }
 
     /// <summary>

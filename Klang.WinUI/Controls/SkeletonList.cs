@@ -47,11 +47,11 @@ public sealed class SkeletonList : Grid
         double[] subW = { 0.34, 0.40, 0.28, 0.36, 0.30, 0.42, 0.26, 0.38 };
         for (int i = 0; i < Rows; i++)
         {
-            var row = new Grid { Height = 56, Padding = new Thickness(8, 0, 8, 0), ColumnSpacing = 12 };
+            var row = new Grid { Height = 52, Padding = new Thickness(8, 0, 8, 0), ColumnSpacing = 10 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            row.Children.Add(new Rectangle { Width = 40, Height = 40, RadiusX = 6, RadiusY = 6, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new Rectangle { Width = 40, Height = 40, RadiusX = 4, RadiusY = 4, VerticalAlignment = VerticalAlignment.Center });
 
             var lines = new Grid { VerticalAlignment = VerticalAlignment.Center, RowSpacing = 8 };
             lines.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

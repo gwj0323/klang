@@ -34,7 +34,7 @@
             VerticalAlignment="Bottom"
             AutomationProperties.Name="返回当前播放位置"
             Click="ResumeCenterBtn_Click"
-            CornerRadius="15"
+            CornerRadius="4"
             Opacity="0"
             Style="{StaticResource DefaultButtonStyle}"
             ToolTipService.ToolTip="返回当前播放位置"

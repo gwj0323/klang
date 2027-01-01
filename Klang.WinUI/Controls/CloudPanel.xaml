@@ -7,6 +7,12 @@
     xmlns:local="using:Klang_WinUI.Controls">
 
     <UserControl.Resources>
+        <!-- 列表行：缩小自带的左右留白，把宽度留给歌名 -->
+        <Style x:Key="SideListItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="Padding" Value="8,0,8,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+
         <!-- 来源分段切换：选中的一段是凸起的按钮，其余是透明的文字 -->
         <Style x:Key="SegmentOffStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
             <Setter Property="Height" Value="28" />
@@ -24,9 +30,8 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid RowSpacing="6">
+    <Grid RowSpacing="8">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
@@ -39,40 +44,12 @@
             Background="{ThemeResource SubtleFillColorSecondaryBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
-            CornerRadius="6"
+            CornerRadius="8"
             Visibility="Collapsed">
             <Grid x:Name="SourceSwitchGrid" ColumnSpacing="2" />
         </Border>
 
-        <!-- 查看歌单 / 搜索结果时的返回条 -->
-        <Grid
-            x:Name="TracksHeader"
-            Grid.Row="1"
-            ColumnSpacing="6"
-            Visibility="Collapsed">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Button AutomationProperties.Name="返回"
-                Height="28"
-                Padding="8,0,8,0"
-                Click="BackBtn_Click"
-                CornerRadius="4"
-                Style="{StaticResource SubtleButtonStyle}"
-                ToolTipService.ToolTip="返回">
-                <FontIcon FontSize="12" Glyph="&#xE72B;" />
-            </Button>
-            <TextBlock
-                x:Name="TracksHeaderText"
-                Grid.Column="1"
-                VerticalAlignment="Center"
-                FontSize="14"
-                FontWeight="SemiBold"
-                TextTrimming="CharacterEllipsis" />
-        </Grid>
-
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="1">
             <!-- 未登录：二维码 / Cookie 登录 -->
             <ScrollViewer x:Name="LoginView" VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="10" Padding="6,4,6,8">
@@ -157,98 +134,80 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- 已登录：账号信息 + 每日推荐 / 我的歌单 -->
-            <Grid x:Name="HomeView" RowSpacing="6" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <!-- 账号行：头像 + 昵称 + 当前音质；音质和退出登录收在“⋯”菜单里 -->
-                <Grid Padding="4,2,0,2" ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <PersonPicture
-                        x:Name="AvatarPicture"
-                        Width="28"
-                        Height="28"
-                        VerticalAlignment="Center" />
-                    <TextBlock
-                        x:Name="NicknameText"
-                        Grid.Column="1"
-                        VerticalAlignment="Center"
-                        FontSize="14"
-                        FontWeight="SemiBold"
-                        TextTrimming="CharacterEllipsis" />
-                    <TextBlock
-                        x:Name="QualityText"
-                        Grid.Column="2"
-                        VerticalAlignment="Center"
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        ToolTipService.ToolTip="播放音质（不可用时自动降级）" />
-                    <Button
-                        Grid.Column="3"
-                        Width="32"
-                        Height="28"
-                        Padding="0"
-                        AutomationProperties.Name="账号与音质"
-                        CornerRadius="4"
-                        Style="{StaticResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="账号与音质">
-                        <FontIcon FontSize="14" Glyph="&#xE712;" />
-                        <Button.Flyout>
-                            <MenuFlyout x:Name="AccountMenu" Placement="BottomEdgeAlignedRight" />
-                        </Button.Flyout>
-                    </Button>
-                </Grid>
+            <!-- 已登录：每日推荐 / 私人 FM 两个入口 + 我的歌单（账号在标题行的头像里） -->
+            <Grid x:Name="HomeView" Visibility="Collapsed">
                 <ListView
                     x:Name="HomeList"
-                    Grid.Row="1"
+                    Margin="-4,0,-4,0"
                     IsItemClickEnabled="True"
                     ItemClick="HomeList_ItemClick"
+                    ItemContainerStyle="{StaticResource SideListItemStyle}"
                     SelectionMode="None">
+                    <ListView.Header>
+                        <StackPanel Margin="4,0,4,4">
+                            <Grid x:Name="TilesGrid" Margin="0,0,0,12" ColumnSpacing="8">
+                            <Button
+                                x:Name="DailyTile"
+                                Height="48"
+                                Padding="12,0,8,0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Click="DailyTile_Click"
+                                CornerRadius="8">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Glyph="&#xE787;" />
+                                    <TextBlock x:Name="DailyTileText" Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="每日推荐" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </Button>
+                            <Button
+                                x:Name="FmTile"
+                                Height="48"
+                                Padding="12,0,8,0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Click="FmTile_Click"
+                                CornerRadius="8"
+                                ToolTipService.ToolTip="一首接一首的推荐">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Glyph="&#xE704;" />
+                                    <TextBlock x:Name="FmTileText" Grid.Column="1" VerticalAlignment="Center" FontSize="13" Text="私人 FM" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                            </Button>
+                            </Grid>
+                            <TextBlock x:Name="MyPlaylistsText" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="我的歌单" />
+                        </StackPanel>
+                    </ListView.Header>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:CloudEntry">
                             <Grid
                                 Height="52"
-                                Padding="8,0,8,0"
-                                ColumnSpacing="10">
+                                Padding="4,0,0,0"
+                                Background="Transparent"
+                                ColumnSpacing="10"
+                                ToolTipService.ToolTip="{x:Bind Title}">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="40" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <!-- 歌单封面；没有封面（每日推荐、图片还没加载）时露出下面的图标 -->
-                                <Border
-                                    Width="40"
-                                    Height="40"
-                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                    CornerRadius="6">
+                                <!-- 歌单封面；图片还没加载时露出下面的图标 -->
+                                <Border Width="40" Height="40" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4">
                                     <Grid>
-                                        <FontIcon
-                                            FontSize="16"
-                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                            Glyph="{x:Bind Glyph}" />
+                                        <FontIcon FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Glyph="{x:Bind Glyph}" />
                                         <Image Source="{x:Bind Cover}" Stretch="UniformToFill" />
                                     </Grid>
                                 </Border>
-                                <TextBlock
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    FontSize="14"
-                                    FontWeight="SemiBold"
-                                    Text="{x:Bind Title}"
-                                    TextTrimming="CharacterEllipsis" />
-                                <TextBlock
-                                    Grid.Column="2"
-                                    VerticalAlignment="Center"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                    Text="{x:Bind Subtitle}" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock FontSize="14" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Subtitle}" />
+                                </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
@@ -258,6 +217,8 @@
             <!-- 曲目列表（每日推荐 / 歌单 / 搜索结果） -->
             <ListView
                 x:Name="TracksList"
+                Margin="-4,0,-4,0"
+                ItemContainerStyle="{StaticResource SideListItemStyle}"
                 IsItemClickEnabled="True"
                 ItemClick="TracksList_ItemClick"
                 SelectionMode="Single"
@@ -265,58 +226,52 @@
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="models:TrackItem">
                         <Grid
-                Height="56"
-                Padding="8,0,8,0"
-                Background="Transparent"
-                ColumnSpacing="12"
-                ContextRequested="TrackRow_ContextRequested"
-                ToolTipService.ToolTip="{x:Bind FormatBadge}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="40" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+                            Height="52"
+                            Padding="4,0,0,0"
+                            Background="Transparent"
+                            ColumnSpacing="10"
+                            ContextRequested="TrackRow_ContextRequested"
+                            PointerCanceled="TrackRow_PointerReleased"
+                            PointerCaptureLost="TrackRow_PointerReleased"
+                            PointerEntered="TrackRow_PointerEntered"
+                            PointerExited="TrackRow_PointerExited"
+                            PointerPressed="TrackRow_PointerPressed"
+                            PointerReleased="TrackRow_PointerReleased"
+                            ToolTipService.ToolTip="{x:Bind RowToolTip, Mode=OneWay}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="40" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                <!-- 封面缩略图（没有封面时显示音符占位） -->
-                <Border
-                    Width="40"
-                    Height="40"
-                    VerticalAlignment="Center"
-                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                    CornerRadius="6">
-                    <Grid>
-                        <FontIcon
-                            FontSize="16"
-                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                            Glyph="&#xE8D6;" />
-                        <Image Source="{x:Bind CoverThumb, Mode=OneWay}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Grid>
-                </Border>
+                            <!-- 当前播放行的竖条由 ListViewItem 自带的选中指示条负责，这里不再重复画 -->
+                            <!-- 封面缩略图（没有封面时显示音符占位）。必须是第一个子元素，代码按位置取它 -->
+                            <Border Width="40" Height="40" VerticalAlignment="Center" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4">
+                                <Grid>
+                                    <FontIcon FontSize="16" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE8D6;" />
+                                    <!-- 缩略图加载完成后淡入 -->
+                                    <Image HorizontalAlignment="Center" VerticalAlignment="Center" ImageOpened="TrackThumb_ImageOpened" Source="{x:Bind CoverThumb, Mode=OneWay}" Stretch="UniformToFill" />
+                                    <!-- 正在播放的行：随音乐跳动的小频谱 -->
+                                    <local:NowPlayingBars Visibility="{x:Bind IsCurrent, Mode=OneWay}" />
+                                    <!-- 悬停时的播放图标（必须是最后一个子元素，代码按位置取它） -->
+                                    <Grid Background="#8C000000" IsHitTestVisible="False" Opacity="0">
+                                        <FontIcon FontSize="16" Foreground="White" Glyph="&#xE768;" />
+                                    </Grid>
+                                </Grid>
+                            </Border>
 
-                <StackPanel
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    Spacing="2">
-                    <TextBlock
-                        FontSize="14"
-                        FontWeight="SemiBold"
-                        Text="{x:Bind Title}"
-                        TextTrimming="CharacterEllipsis" />
-                    <TextBlock
-                        FontSize="13"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind Artist}"
-                        TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                            <!-- 歌名平时用常规字重，只有正在播放的那首用强调色和粗体 -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock FontSize="14" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Visibility="{x:Bind NotCurrentVisibility, Mode=OneWay}" />
+                                <TextBlock FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Visibility="{x:Bind CurrentBarVisibility, Mode=OneWay}" />
+                                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Artist, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
 
-                <TextBlock
-                    Grid.Column="2"
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="{x:Bind DurationStr}"
-                    TextAlignment="Right" />
-            </Grid>
+                            <!-- 悬停时出现，点开就是右键菜单 -->
+                            <Button Grid.Column="2" Width="30" Height="30" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="更多" Click="TrackMore_Click" CornerRadius="4" IsTabStop="False" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed">
+                                <FontIcon FontSize="14" Glyph="&#xE712;" />
+                            </Button>
+                        </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>

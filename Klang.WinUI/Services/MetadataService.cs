@@ -27,7 +27,6 @@ public sealed class MetadataService
     private readonly Channel<TrackItem> _queue = Channel.CreateUnbounded<TrackItem>();
     private readonly HashSet<string> _queued = new();
     private readonly Dictionary<string, int> _fails = new();   // 每首歌请求失败的次数（本次运行）
-    private readonly string _coverDir;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private bool _started;
 
@@ -47,12 +46,7 @@ public sealed class MetadataService
         else d.SafeEnqueue(() => LibraryService.Instance.SaveLibrary());
     }
 
-    private MetadataService()
-    {
-        _coverDir = Path.Combine(
-            StateService.ResolveDataDirectory(), "covers");
-        Directory.CreateDirectory(_coverDir);
-    }
+    private MetadataService() { }
 
     public static bool NeedsCover(TrackItem t)
     {
@@ -229,9 +223,7 @@ public sealed class MetadataService
             var u = url.Contains('?') ? url : url + "?param=800y800";
             var bytes = await _http.GetByteArrayAsync(u);
             if (bytes.Length < 2048) return null;
-            var path = Path.Combine(_coverDir, $"meta_{t.Id}.jpg");
-            await File.WriteAllBytesAsync(path, bytes);
-            return path;
+            return LibraryService.LooksLikeImage(bytes) ? CoverStore.Save(bytes) : null;
         }
         catch
         {

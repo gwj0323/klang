@@ -22,6 +22,7 @@ public sealed partial class MainWindow
         HookComments();
         _commentsOpen = open;
         CommentsLayer.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        LyricMenuBtn.Visibility = open ? Visibility.Collapsed : Visibility.Visible;   // 评论的关闭按钮在同一个位置
         StageLyricsControl.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
         StageCoverCard.SetCommentsButton(_currentTrack != null, open);
         if (open) _ = CommentsLayer.ShowForAsync(_currentTrack);

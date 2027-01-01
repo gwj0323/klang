@@ -10,18 +10,19 @@
     mc:Ignorable="d">
 
     <UserControl.Resources>
-        <!-- 顶部分类标签：五个标签要在 286px 的侧栏里放下（英文标签更长），内边距收紧一点 -->
-        <Style TargetType="SelectorBarItem">
-            <Setter Property="Padding" Value="7,6,7,6" />
+        <!-- 列表行：缩小自带的左右留白，把宽度留给歌名 -->
+        <Style x:Key="SideListItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+            <Setter Property="Padding" Value="8,0,8,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
 
         <!-- 曲目行 -->
         <DataTemplate x:Key="TrackTemplate" x:DataType="models:TrackItem">
             <Grid
-                Height="56"
-                Padding="8,0,8,0"
+                Height="52"
+                Padding="4,0,0,0"
                 Background="Transparent"
-                ColumnSpacing="12"
+                ColumnSpacing="10"
                 ContextRequested="TrackItem_ContextRequested"
                 Opacity="{x:Bind RowOpacity, Mode=OneWay}"
                 PointerCanceled="TrackRow_PointerReleased"
@@ -38,63 +39,32 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- 当前播放行的竖条由 ListViewItem 自带的选中指示条负责，这里不再重复画 -->
-
-                <!-- 封面缩略图（没有封面时显示音符占位）；鼠标悬停时盖一层播放图标 -->
-                <Border
-                    Width="40"
-                    Height="40"
-                    VerticalAlignment="Center"
-                    Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                    CornerRadius="6">
+                <!-- 封面缩略图（没有封面时显示音符占位）。必须是第一个子元素，代码按位置取它 -->
+                <Border Width="40" Height="40" VerticalAlignment="Center" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4">
                     <Grid>
-                        <FontIcon
-                            FontSize="16"
-                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                            Glyph="&#xE8D6;" />
+                        <FontIcon FontSize="16" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Glyph="&#xE8D6;" />
                         <!-- 缩略图加载完成后淡入 -->
-                        <Image
-                            ImageOpened="TrackThumb_ImageOpened"
-                            Source="{x:Bind CoverThumb, Mode=OneWay}"
-                            Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Image HorizontalAlignment="Center" VerticalAlignment="Center" ImageOpened="TrackThumb_ImageOpened" Source="{x:Bind CoverThumb, Mode=OneWay}" Stretch="UniformToFill" />
                         <!-- 正在播放的行：随音乐跳动的小频谱 -->
                         <local:NowPlayingBars Visibility="{x:Bind IsCurrent, Mode=OneWay}" />
                         <!-- 悬停时的播放图标（必须是最后一个子元素，代码按位置取它） -->
-                        <Grid
-                            x:Name="HoverPlay"
-                            Background="#8C000000"
-                            IsHitTestVisible="False"
-                            Opacity="0">
-                            <FontIcon
-                                FontSize="16"
-                                Foreground="White"
-                                Glyph="&#xE768;" />
+                        <Grid Background="#8C000000" IsHitTestVisible="False" Opacity="0">
+                            <FontIcon FontSize="16" Foreground="White" Glyph="&#xE768;" />
                         </Grid>
                     </Grid>
                 </Border>
 
-                <StackPanel
-                    Grid.Column="1"
-                    VerticalAlignment="Center"
-                    Spacing="2">
-                    <TextBlock
-                        FontSize="14"
-                        FontWeight="SemiBold"
-                        Text="{x:Bind Title}"
-                        TextTrimming="CharacterEllipsis" />
-                    <TextBlock
-                        FontSize="13"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind Artist, Mode=OneWay}"
-                        TextTrimming="CharacterEllipsis" />
+                <!-- 歌名平时用常规字重，只有正在播放的那首用强调色和粗体 -->
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock FontSize="14" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Visibility="{x:Bind NotCurrentVisibility, Mode=OneWay}" />
+                    <TextBlock FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" Visibility="{x:Bind CurrentBarVisibility, Mode=OneWay}" />
+                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind Artist, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
 
-                <TextBlock
-                    Grid.Column="2"
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                    Text="{x:Bind DurationStr}"
-                    TextAlignment="Right" />
+                <!-- 悬停时出现，点开就是右键菜单 -->
+                <Button Grid.Column="2" Width="30" Height="30" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="更多" Click="TrackMore_Click" CornerRadius="4" IsTabStop="False" Style="{StaticResource SubtleButtonStyle}" Visibility="Collapsed">
+                    <FontIcon FontSize="14" Glyph="&#xE712;" />
+                </Button>
             </Grid>
         </DataTemplate>
 
@@ -127,24 +97,19 @@
             TrackTemplate="{StaticResource TrackTemplate}" />
     </UserControl.Resources>
 
-    <Border
-        Width="286"
-        Background="{ThemeResource LayerFillColorDefaultBrush}"
-        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-        BorderThickness="0,0,1,0">
+    <!-- 没有底板和竖线：和右边的封面、歌词在同一个背景上，靠留白分区 -->
+    <Border Width="286">
 
-        <Grid Padding="12,14,12,12" RowSpacing="10">
+        <Grid Padding="12,8,12,8" RowSpacing="8">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!-- 1. 顶部分类：官方 SelectorBar（自带选中指示条动画） -->
+            <!-- 分页的状态由它保存，界面上用竖排图标栏切换 -->
             <SelectorBar
                 x:Name="TabSelector"
-                Grid.Row="0"
                 Visibility="Collapsed"
                 SelectionChanged="TabSelector_SelectionChanged">
                 <SelectorBarItem x:Name="TabAllItem" IsSelected="True" Tag="all" Text="全部" />
@@ -154,11 +119,10 @@
                 <SelectorBarItem Tag="netease" Text="云端" />
             </SelectorBar>
 
-            <!-- 2. 搜索框 -->
+            <!-- 搜索框 -->
             <AutoSuggestBox
                 x:Name="SearchBox"
                 Grid.Row="1"
-                Margin="0,-10,0,0"
                 Height="32"
                 CornerRadius="4"
                 PlaceholderText="搜索歌名 / 歌手 / 专辑…"
@@ -166,11 +130,10 @@
                 QuerySubmitted="SearchBox_QuerySubmitted"
                 TextChanged="SearchBox_TextChanged" />
 
-            <!-- 3b. 多选时替换工具栏的操作条 -->
+            <!-- 多选时替换标题行的操作条 -->
             <Grid
                 x:Name="SelectionBar"
-                Grid.Row="2"
-                Margin="2,0,2,0"
+                Height="36"
                 ColumnSpacing="2"
                 Visibility="Collapsed">
                 <Grid.ColumnDefinitions>
@@ -248,67 +211,118 @@
                 </Button>
             </Grid>
 
-            <!-- 3. 辅助工具栏 (数量统计 + 添加 + 排序) -->
-            <Grid x:Name="ToolbarGrid" Grid.Row="2" Margin="2,0,2,0">
+            <!-- 标题行：在哪一页 + 数量，右边是这一页能做的事 -->
+            <Grid x:Name="ToolbarGrid" Height="36" ColumnSpacing="2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock
-                    x:Name="TrackCountText"
-                    Grid.Column="0"
-                    VerticalAlignment="Center"
-                    FontSize="12"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="共 0 首" />
+                <Button
+                    x:Name="BackBtn"
+                    Width="32"
+                    Height="32"
+                    Margin="-4,0,2,0"
+                    Padding="0"
+                    AutomationProperties.Name="返回"
+                    Click="BackBtn_Click"
+                    CornerRadius="4"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="返回"
+                    Visibility="Collapsed">
+                    <FontIcon FontSize="14" Glyph="&#xE72B;" />
+                </Button>
 
-                <!-- 扫描进度：贴在工具栏底部的细进度条 -->
+                <TextBlock
+                    x:Name="HeaderText"
+                    Grid.Column="1"
+                    Margin="0,0,0,2"
+                    VerticalAlignment="Center"
+                    FontSize="20"
+                    TextTrimming="CharacterEllipsis"
+                    TextWrapping="NoWrap"><Run x:Name="HeaderTitle" FontWeight="SemiBold" Text="全部" /><Run Text="  " /><Run x:Name="TrackCountText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" /></TextBlock>
+
+                <!-- 扫描进度：贴在标题行底部的细进度条 -->
                 <ProgressBar
                     x:Name="ScanBar"
-                    Grid.ColumnSpan="5"
+                    Grid.ColumnSpan="6"
                     Margin="0,0,0,-2"
                     VerticalAlignment="Bottom"
                     Canvas.ZIndex="1"
                     IsHitTestVisible="False"
                     Visibility="Collapsed" />
 
-                <!-- 添加本地文件夹按钮 -->
-                <Button AutomationProperties.Name="添加本地音乐文件夹"
+                <!-- 添加本地文件夹 -->
+                <Button
                     x:Name="AddFolderBtn"
                     Grid.Column="2"
-                    Height="28"
-                    Margin="0,0,6,0"
-                    Padding="10,0,10,0"
-                    VerticalAlignment="Center"
+                    Width="32"
+                    Height="32"
+                    Padding="0"
+                    AutomationProperties.Name="添加本地音乐文件夹"
                     Click="AddFolderBtn_Click"
                     CornerRadius="4"
                     Style="{StaticResource SubtleButtonStyle}"
                     ToolTipService.ToolTip="添加本地音乐文件夹">
-                    <StackPanel Orientation="Horizontal" Spacing="5">
-                        <FontIcon FontSize="12" Glyph="&#xED25;" />
-                        <TextBlock FontSize="12" FontWeight="Medium" Text="添加" />
-                    </StackPanel>
+                    <FontIcon FontSize="15" Glyph="&#xE710;" />
                 </Button>
 
-                <!-- 排序与分组：合并为一个菜单 -->
+                <!-- 歌单页：新建 / 导入歌单 -->
+                <Button
+                    x:Name="NewPlaylistBtn"
+                    Grid.Column="3"
+                    Width="32"
+                    Height="32"
+                    Padding="0"
+                    AutomationProperties.Name="新建"
+                    CornerRadius="4"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="新建"
+                    Visibility="Collapsed">
+                    <FontIcon FontSize="15" Glyph="&#xE710;" />
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem Click="NewPlaylistBtn_Click" Text="新建歌单…" />
+                            <MenuFlyoutItem Click="NewSmartPlaylistBtn_Click" Text="新建智能歌单…" />
+                            <MenuFlyoutItem Click="ImportM3uBtn_Click" Text="导入 M3U 歌单…" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+
+                <!-- 云端页：头像，点开是账号、音质和退出登录（内容由 CloudPanel 填） -->
+                <Button
+                    x:Name="CloudAccountBtn"
+                    Grid.Column="5"
+                    Width="36"
+                    Height="36"
+                    Padding="0"
+                    AutomationProperties.Name="账号与音质"
+                    CornerRadius="18"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="账号与音质"
+                    Visibility="Collapsed">
+                    <PersonPicture x:Name="CloudAvatar" Width="28" Height="28" />
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="CloudAccountMenu" Placement="BottomEdgeAlignedRight" />
+                    </Button.Flyout>
+                </Button>
+
+                <!-- 整理：排序、分组、筛选合并为一个菜单；有筛选条件时图标变色 -->
                 <Button
                     x:Name="ViewOptionsBtn"
                     Grid.Column="4"
-                    Height="28"
-                    Padding="10,0,10,0"
-                    VerticalAlignment="Center"
-                    AutomationProperties.Name="排序与分组"
+                    Width="32"
+                    Height="32"
+                    Padding="0"
+                    AutomationProperties.Name="整理"
                     CornerRadius="4"
                     Style="{StaticResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="排序与分组">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="12" Glyph="&#xE8CB;" />
-                        <TextBlock x:Name="ViewOptionsText" FontSize="12" Text="整理" />
-                    </StackPanel>
+                    ToolTipService.ToolTip="整理">
+                    <FontIcon x:Name="ViewOptionsIcon" FontSize="15" Glyph="&#xE8CB;" />
                     <Button.Flyout>
                         <MenuFlyout x:Name="ViewOptionsFlyout">
                             <MenuFlyoutSubItem Text="排序">
@@ -355,51 +369,27 @@
                 </Button>
             </Grid>
 
-            <!-- 4. 歌曲列表 / 歌单列表 / 空状态 -->
-            <Grid Grid.Row="3">
+            <!-- 歌曲列表 / 歌单列表 / 空状态 -->
+            <Grid Grid.Row="2">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <!-- 打开某个歌单时顶部的返回条 -->
-                <Grid
-                    x:Name="PlaylistHeader"
+                <!-- 自建歌单：能不能调整顺序的提示 -->
+                <TextBlock
+                    x:Name="PlaylistHintText"
                     Margin="0,0,0,6"
-                    ColumnSpacing="6"
-                    Visibility="Collapsed">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Button AutomationProperties.Name="返回歌单列表"
-                        Height="28"
-                        Padding="8,0,8,0"
-                        Click="PlaylistBackBtn_Click"
-                        CornerRadius="4"
-                        Style="{StaticResource SubtleButtonStyle}"
-                        ToolTipService.ToolTip="返回歌单列表">
-                        <FontIcon FontSize="12" Glyph="&#xE72B;" />
-                    </Button>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock
-                            x:Name="PlaylistHeaderText"
-                            FontSize="14"
-                            FontWeight="SemiBold"
-                            TextTrimming="CharacterEllipsis" />
-                        <!-- 自建歌单：能不能调整顺序的提示 -->
-                        <TextBlock
-                            x:Name="PlaylistHintText"
-                            FontSize="11"
-                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                            TextTrimming="CharacterEllipsis"
-                            Visibility="Collapsed" />
-                    </StackPanel>
-                </Grid>
+                    FontSize="11"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    TextTrimming="CharacterEllipsis"
+                    Visibility="Collapsed" />
 
                 <Grid Grid.Row="1">
                     <ListView
                         x:Name="TracksListView"
+                        Margin="-4,0,-4,0"
+                        ItemContainerStyle="{StaticResource SideListItemStyle}"
                         DoubleTapped="TracksListView_DoubleTapped"
                         DragItemsCompleted="TracksListView_DragItemsCompleted"
                         IsItemClickEnabled="True"
@@ -411,72 +401,34 @@
                         SelectionMode="Single" />
 
                     <!-- 歌单列表 -->
-                    <Grid
-                        x:Name="PlaylistsPanel"
-                        RowSpacing="8"
-                        Visibility="Collapsed">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Grid ColumnSpacing="6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Button
-                                Height="32"
-                                HorizontalAlignment="Stretch"
-                                CornerRadius="4">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon FontSize="12" Glyph="&#xE710;" />
-                                    <TextBlock FontSize="12" Text="新建" />
-                                </StackPanel>
-                                <Button.Flyout>
-                                    <MenuFlyout>
-                                        <MenuFlyoutItem Click="NewPlaylistBtn_Click" Text="新建歌单…" />
-                                        <MenuFlyoutItem Click="NewSmartPlaylistBtn_Click" Text="新建智能歌单…" />
-                                        <MenuFlyoutItem Click="ImportM3uBtn_Click" Text="导入 M3U 歌单…" />
-                                    </MenuFlyout>
-                                </Button.Flyout>
-                            </Button>
-                        </Grid>
+                    <Grid x:Name="PlaylistsPanel" Visibility="Collapsed">
                         <ListView
                             x:Name="PlaylistsListView"
-                            Grid.Row="1"
+                            Margin="-4,0,-4,0"
                             IsItemClickEnabled="True"
                             ItemClick="PlaylistsListView_ItemClick"
+                            ItemContainerStyle="{StaticResource SideListItemStyle}"
                             SelectionMode="None">
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:PlaylistEntry">
                                     <Grid
-                                        Height="44"
-                                        Padding="8,0,8,0"
+                                        Height="52"
+                                        Padding="4,0,0,0"
                                         Background="Transparent"
                                         ColumnSpacing="10"
-                                        ContextRequested="PlaylistItem_ContextRequested">
+                                        ContextRequested="PlaylistItem_ContextRequested"
+                                        ToolTipService.ToolTip="{x:Bind Name}">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="40" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <FontIcon
-                                            FontSize="16"
-                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                            Glyph="{x:Bind Glyph}" />
-                                        <TextBlock
-                                            Grid.Column="1"
-                                            VerticalAlignment="Center"
-                                            FontSize="14"
-                                            FontWeight="SemiBold"
-                                            Text="{x:Bind Name}"
-                                            TextTrimming="CharacterEllipsis" />
-                                        <TextBlock
-                                            Grid.Column="2"
-                                            VerticalAlignment="Center"
-                                            FontSize="12"
-                                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                            Text="{x:Bind CountText}" />
+                                        <Border Width="40" Height="40" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4">
+                                            <FontIcon FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Glyph="{x:Bind Glyph}" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock FontSize="14" Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind CountText}" />
+                                        </StackPanel>
                                     </Grid>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
@@ -508,13 +460,12 @@
                                             <FontIcon
                                                 FontSize="32"
                                                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                Glyph="&#xE93C;" />
+                                                Glyph="&#xE958;" />
                                             <Image Source="{x:Bind Cover}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         </Grid>
                                     </Border>
                                     <TextBlock
                                         FontSize="13"
-                                        FontWeight="SemiBold"
                                         Text="{x:Bind Name}"
                                         TextTrimming="CharacterEllipsis" />
                                     <TextBlock
