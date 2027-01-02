@@ -191,13 +191,50 @@ public sealed class ProgressiveDownload
     /// 播放引擎打开正在下载的文件：返回一个解码器，读到还没下载的位置时等待下载。
     /// 已经下完（或不存在这个下载）返回 null，调用方直接按普通文件打开。
     /// 解码器（Media Foundation）直接读本地的流时，打开前会把整个文件从头读一遍来判断格式，就没法边下边播；
-    /// 所以经由本机回环地址上的一个小 HTTP 服务读取，它对 HTTP 来源只读开头、边缓冲边播，跳转时按 Range 请求。
+    /// 所以经由本机回环地址上的一个小 HTTP 服务读取，它对 HTTP 来源只读开头、边缓冲边播。跳转由 <see cref="CloudStreamReader"/> 处理。
     /// </summary>
     public static WaveStream? OpenReader(string path)
     {
         var d = Find(path);
         if (d == null) return null;
-        return new MediaFoundationReader(LocalStreamServer.UrlFor(d));
+        return new CloudStreamReader(d);
+    }
+
+    /// <summary>已经完整下载，可以直接读 <see cref="FinalPath"/>。</summary>
+    internal bool Finished { get { lock (_lock) return _done && _ok; } }
+
+    /// <summary>打开现在的文件来读。刚好赶上临时文件改名时会找不到，稍等再开。</summary>
+    internal FileStream OpenCurrent(out string file)
+    {
+        for (int i = 0; ; i++)
+        {
+            file = CurrentFile;
+            try { return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (FileNotFoundException) when (i < 20) { Thread.Sleep(20); }
+        }
+    }
+
+    /// <summary>FLAC 的文件头信息，跳转时用；第一次跳转时才读。</summary>
+    internal FlacFrames? Flac { get; set; }
+
+    /// <summary>从 pos 读最多 count 字节，还没下载的部分会等；到文件末尾时少给。下载失败抛异常。</summary>
+    internal byte[] ReadBytes(long pos, int count, CancellationToken ct)
+    {
+        count = (int)Math.Clamp(TotalLength - pos, 0, count);
+        var buf = new byte[count];
+        int got = 0;
+        while (got < count)
+        {
+            if (!WaitForAsync(pos + got, ct).GetAwaiter().GetResult()) throw new IOException("download failed");
+            int want = (int)Math.Min(count - got, ReadableEnd(pos + got) - pos - got);
+            if (want <= 0) continue;
+            using var fs = OpenCurrent(out _);
+            fs.Position = pos + got;
+            int n = fs.Read(buf, got, want);
+            if (n <= 0) { ct.ThrowIfCancellationRequested(); Thread.Sleep(20); }
+            got += n;
+        }
+        return buf;
     }
 
     /// <summary>现在应该从哪个文件读：下完后临时文件已经改名成最终路径。</summary>
@@ -217,14 +254,17 @@ public sealed class ProgressiveDownload
     /// </summary>
     internal async Task<bool> WaitForAsync(long pos, CancellationToken ct)
     {
-        bool asked = false;
+        var asked = System.Diagnostics.Stopwatch.StartNew();
+        bool first = true;
         while (true)
         {
+            ct.ThrowIfCancellationRequested();
             lock (_lock)
             {
                 if ((_done && _ok) || EndOfRunAt(pos) > pos) return true;
                 if (_done) return false;
-                if (!asked) { _jumpTo = pos; asked = true; }
+                // 一会儿还没等到就再要一次：之前的请求可能被别的位置（比如刚被解码器丢下的旧连接）顶掉了
+                if (first || (asked.ElapsedMilliseconds > 400 && (_jumpTo < 0 || EndOfRunAt(_jumpTo) >= 0))) { _jumpTo = pos; first = false; asked.Restart(); }
             }
             await Task.Delay(25, ct).ConfigureAwait(false);
         }
@@ -428,6 +468,10 @@ internal static class LocalStreamServer
         return $"http://127.0.0.1:{_port}/{token}.{d.Type}";
     }
 
+    /// <summary>从 FLAC 中间的一帧开始：提供“文件头 + 从那一帧到末尾”，对解码器来说是一个完整的文件。</summary>
+    public static string UrlFor(ProgressiveDownload d, long frameOffset, long frameSample) =>
+        $"{UrlFor(d)}?at={frameOffset}&sample={frameSample}";
+
     private static void EnsureStarted()
     {
         lock (Gate)
@@ -455,6 +499,7 @@ internal static class LocalStreamServer
     private static async Task ServeAsync(System.Net.Sockets.TcpClient client)
     {
         using var _ = client;
+        using var gone = new CancellationTokenSource();   // 对方断开了
         try
         {
             client.NoDelay = true;
@@ -464,11 +509,21 @@ internal static class LocalStreamServer
             var parts = lines[0].Split(' ');
             if (parts.Length < 2 || (parts[0] != "GET" && parts[0] != "HEAD")) { await RespondAsync(ns, "405 Method Not Allowed"); return; }
             var name = parts[1].TrimStart('/');
+            var part = System.Text.RegularExpressions.Regex.Match(name, @"\?at=(\d+)&sample=(\d+)$");
             int dot = name.IndexOf('.');
             if (dot > 0) name = name[..dot];
             if (!Tokens.TryGetValue(name, out var d)) { await RespondAsync(ns, "404 Not Found"); return; }
             long total = d.TotalLength;
             if (total <= 0) { await RespondAsync(ns, "404 Not Found"); return; }
+            // 从中间开始时：前面是拼上去的文件头，之后的位置都要换算（shift = 请求里的位置和文件里的位置差多少）
+            byte[] prefix = Array.Empty<byte>();
+            long shift = 0;
+            if (part.Success && d.Flac is { } flac)
+            {
+                prefix = flac.HeaderFrom(long.Parse(part.Groups[2].Value));
+                shift = long.Parse(part.Groups[1].Value) - prefix.Length;
+                total -= shift;
+            }
 
             long start = 0, end = total - 1;
             bool ranged = false;
@@ -494,7 +549,18 @@ internal static class LocalStreamServer
             if (parts[0] == "HEAD") return;
 
             var buf = new byte[64 * 1024];
-            long pos = start;
+            if (start < prefix.Length)
+            {
+                int n = (int)(Math.Min(end + 1, prefix.Length) - start);
+                await ns.WriteAsync(prefix.AsMemory((int)start, n)).ConfigureAwait(false);
+                start += n;
+            }
+            // 解码器跳转、关闭时直接断开连接，不会再发东西过来：读到头就说明断了。
+            // 要马上停下，不然这个没人要的连接还会让下载跳回它那里，和新的位置抢
+            var watch = ns.ReadAsync(new byte[1]).AsTask().ContinueWith(t => { var ignored = t.Exception; try { gone.Cancel(); } catch (ObjectDisposedException) { } }, TaskScheduler.Default);
+
+            long pos = start + shift;
+            end += shift;
             FileStream? fs = null;
             string? openFile = null;
             try
@@ -502,13 +568,12 @@ internal static class LocalStreamServer
                 while (pos <= end)
                 {
                     // 还没下载到这里就等；下载失败 / 取消了就断开（解码器当作出错，停止播放）
-                    if (!await d.WaitForAsync(pos, CancellationToken.None).ConfigureAwait(false)) return;
+                    if (!await d.WaitForAsync(pos, gone.Token).ConfigureAwait(false)) return;
                     var file = d.CurrentFile;
                     if (fs == null || openFile != file)
                     {
                         fs?.Dispose();
-                        fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                        openFile = file;
+                        fs = d.OpenCurrent(out openFile);
                     }
                     long readable = d.ReadableEnd(pos);
                     if (readable <= pos) continue;
@@ -518,7 +583,7 @@ internal static class LocalStreamServer
                     fs.Position = pos;
                     int n = await fs.ReadAsync(buf.AsMemory(0, want)).ConfigureAwait(false);
                     if (n <= 0) { await Task.Delay(30).ConfigureAwait(false); continue; }
-                    await ns.WriteAsync(buf.AsMemory(0, n)).ConfigureAwait(false);
+                    await ns.WriteAsync(buf.AsMemory(0, n), gone.Token).ConfigureAwait(false);
                     pos += n;
                 }
             }
