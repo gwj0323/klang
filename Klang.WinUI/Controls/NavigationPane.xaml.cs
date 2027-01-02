@@ -52,7 +52,10 @@ public sealed class AlbumEntry
     public string Name { get; init; } = "";
     public string Artist { get; init; } = "";
     public int Count { get; init; }
-    public Microsoft.UI.Xaml.Media.ImageSource? Cover { get; init; }
+    public TrackItem? CoverTrack { get; init; }
+    private Microsoft.UI.Xaml.Media.ImageSource? _cover;
+    /// <summary>滚动到了才取封面：专辑多的时候，建列表时就全部取一遍很慢。</summary>
+    public Microsoft.UI.Xaml.Media.ImageSource? Cover => _cover ??= CoverTrack?.CoverThumb;
     public string Subtitle => string.IsNullOrEmpty(Artist) ? L.F("{0} 首", Count) : L.F("{0} · {1} 首", Artist, Count);
 }
 
@@ -76,7 +79,7 @@ public sealed partial class NavigationPane : UserControl
     /// <summary>实际驱动 ListView 的项（曲目 + 分组标题）。</summary>
     private readonly BulkObservableCollection<object> _listItems = new();
     private readonly ObservableCollection<PlaylistEntry> _playlistEntries = new();
-    private readonly ObservableCollection<AlbumEntry> _albumEntries = new();
+    private readonly BulkObservableCollection<AlbumEntry> _albumEntries = new();
 
     /// <summary>播放队列：用户点播时锁定为当时列表的快照，上一首/下一首在其中循环。</summary>
     public List<TrackItem> Queue { get; private set; } = new();
@@ -550,7 +553,7 @@ public sealed partial class NavigationPane : UserControl
 
         if (inAlbumList)
         {
-            _albumEntries.Clear();
+            var albums = new List<AlbumEntry>();
             var q = SearchBox.Text.Trim();
             foreach (var g in lib.Tracks.GroupBy(t => t.Album).OrderBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase))
             {
@@ -559,14 +562,15 @@ public sealed partial class NavigationPane : UserControl
                 var members = g.ToList();
                 var withCover = members.FirstOrDefault(t => !string.IsNullOrEmpty(t.CoverPath));
                 var artists = members.Select(t => t.Artist).Distinct().ToList();
-                _albumEntries.Add(new AlbumEntry
+                albums.Add(new AlbumEntry
                 {
                     Name = g.Key,
                     Artist = artists.Count == 1 ? artists[0] : L.T("群星"),
                     Count = members.Count,
-                    Cover = withCover?.CoverThumb
+                    CoverTrack = withCover
                 });
             }
+            _albumEntries.ReplaceAll(albums);
             DisplayTracks.Clear();
             _listItems.Clear();
             TrackCountText.Text = _albumEntries.Count.ToString();

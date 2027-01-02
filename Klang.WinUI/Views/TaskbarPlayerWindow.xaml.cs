@@ -77,15 +77,17 @@ public sealed partial class TaskbarPlayerWindow : Window
         TaskbarTrace.Write($"window style=0x{styles.Style:X} ex=0x{styles.ExStyle:X} dwmBorder=0x{borderResult:X}");
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromMilliseconds(400);
-        _timer.Tick += (_, _) =>
+        void OnTick(DispatcherQueueTimer s, object e)
         {
             try { RefreshLayout(); }
             catch (Exception ex) { App.LogError("Taskbar layout", ex); }
-        };
+        }
+        _timer.Tick += OnTick;
         Closed += (_, _) =>
         {
             _closed = true;
             _timer.Stop();
+            _timer.Tick -= OnTick;   // 不摘掉的话，关掉的窗口会一直留在内存里（和定时器互相引用）
             _preview.Dispose();
             _environment.Dispose();
         };

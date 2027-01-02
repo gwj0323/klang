@@ -96,12 +96,14 @@ public sealed partial class SettingsDialog : ContentDialog
         LoadHorizonSettings();
         var statusTimer = DispatcherQueue.CreateTimer();
         statusTimer.Interval = TimeSpan.FromMilliseconds(400);
-        statusTimer.Tick += (_, _) =>
+        void OnStatusTick(Microsoft.UI.Dispatching.DispatcherQueueTimer s, object e)
         {
             if (PageHorizon.Visibility == Visibility.Visible) RefreshHorizon();
-        };
+        }
+        statusTimer.Tick += OnStatusTick;
         Opened += (_, _) => { RefreshHorizon(); statusTimer.Start(); };
-        Closed += (_, _) => statusTimer.Stop();
+        // 光停掉不够，还要摘掉回调：定时器和这个窗口互相引用，垃圾回收解不开，每开一次设置就有一整个窗口（约 4 MB）留在内存里
+        Closed += (_, _) => { statusTimer.Stop(); statusTimer.Tick -= OnStatusTick; };
         _loading = false;
 
         UpdateSaveFolderText();

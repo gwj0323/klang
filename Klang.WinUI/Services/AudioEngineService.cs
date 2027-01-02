@@ -111,6 +111,25 @@ public class AudioEngineService : IDisposable
         };
     }
 
+    /// <summary>
+    /// 启动后在后台先把解码器和声卡接口各打开一次再关掉。这些系统组件第一次加载要两三百毫秒，
+    /// 不预先做的话，启动后第一次点播放时界面会顿一下。
+    /// </summary>
+    public static void WarmUp(string? filePath) => System.Threading.Tasks.Task.Run(() =>
+    {
+        try
+        {
+            using (var enumerator = new MMDeviceEnumerator())
+            using (var device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
+                _ = device.AudioClient.MixFormat;
+            if (filePath == null || !File.Exists(filePath)) return;
+            using var reader = new MediaFoundationReader(filePath);
+            var dsp = new DspSampleProvider(new CrossfadeSampleProvider(new TimeStretchSampleProvider(reader.ToSampleProvider())));
+            dsp.Read(new float[4096 * reader.WaveFormat.Channels].AsSpan());
+        }
+        catch { }   // 没有声卡、文件打不开：真正播放时会处理
+    });
+
     /// <summary>最近一次 <see cref="Play"/> 没能开始，而且是文件本身的问题（不存在、打不开）；输出设备出错不算。</summary>
     public bool LastFileFailed { get; private set; }
 
@@ -140,7 +159,9 @@ public class AudioEngineService : IDisposable
         try
         {
             // 还在下载：从已下载的部分读（读到没下载的位置会等）；下完了（或刚好下完）就按普通文件打开
-            if (!File.Exists(filePath) && Cloud.ProgressiveDownload.OpenReader(filePath) is { } partial)
+            var partial = TakePrepared(filePath);
+            if (partial == null && !File.Exists(filePath)) partial = Cloud.ProgressiveDownload.OpenReader(filePath);
+            if (partial != null)
             {
                 StartPipeline(partial);
                 return;
@@ -171,6 +192,32 @@ public class AudioEngineService : IDisposable
                 App.LogError("Audio play", $"{Path.GetExtension(filePath)}: {ex.Message}");
             }
         }
+    }
+
+    private (string Path, WaveStream Reader)? _prepared;
+
+    /// <summary>
+    /// 边下边播的歌，播放前先在后台打开好：要建立连接、识别格式，放在界面线程上做，每次切歌界面都会顿一下。
+    /// 接着调用 <see cref="Play"/> 就会用上；失败了也没关系，Play 会自己再打开一次。
+    /// </summary>
+    public async System.Threading.Tasks.Task PrepareAsync(string filePath)
+    {
+        if (File.Exists(filePath) || !Cloud.ProgressiveDownload.IsActive(filePath)) return;
+        WaveStream? reader = null;
+        try { reader = await System.Threading.Tasks.Task.Run(() => Cloud.ProgressiveDownload.OpenReader(filePath)); }
+        catch { }
+        TakePrepared(null);
+        if (reader != null) _prepared = (filePath, reader);
+    }
+
+    /// <summary>取走为这个文件准备好的解码器；准备的是别的文件就扔掉。</summary>
+    private WaveStream? TakePrepared(string? filePath)
+    {
+        if (_prepared is not { } p) return null;
+        _prepared = null;
+        if (p.Path == filePath) return p.Reader;
+        p.Reader.Dispose();
+        return null;
     }
 
     private string? _filePath;
@@ -864,7 +911,11 @@ public class AudioEngineService : IDisposable
         _positionTimer?.Stop();
         StateChanged?.Invoke(PlaybackState.Stopped);
 
-        if (_audioFileReader != null && Math.Abs(CurrentTime - TotalDuration) < 1.0)
+        // 主动停止时已经先退订了，走到这里又没有报错，就是音源读完了。不能只看位置离总长够不够近：
+        // 有些 FLAC 拖动过进度后，解码器报的位置会偏几秒，以前这样的歌放完就停在那里，不会接着放下一首。
+        // 一开始就读完的（文件是坏的）不算，免得单曲循环时不停地重来
+        bool finished = e.Exception == null && CurrentTime > 1.0;
+        if (_audioFileReader != null && (finished || Math.Abs(CurrentTime - TotalDuration) < 1.0))
         {
             TrackEnded?.Invoke();
         }

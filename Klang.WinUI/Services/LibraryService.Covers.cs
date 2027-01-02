@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Klang_WinUI.Models;
@@ -20,6 +21,12 @@ public partial class LibraryService
     {
         try
         {
+            // 以前从歌曲里提取到的“封面”有的其实不是图片（打不开，也转换不了）：当作丢了，重新找
+            var old = Tracks.Where(t => CoverStore.IsOldStyle(t.OriginalCoverPath)).ToList();
+            var broken = await Task.Run(() => old.Where(t => File.Exists(t.OriginalCoverPath) && !FileLooksLikeImage(t.OriginalCoverPath!)).ToList());
+            foreach (var t in broken) t.CoverPath = null;
+            _lostCovers.AddRange(broken);
+
             await RestoreLostCoversAsync();
 
             // 曲库是空的：可能只是没读出来，不能当成“全都没用”

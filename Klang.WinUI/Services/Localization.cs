@@ -338,10 +338,9 @@ public static class L
         }
 
         root.LayoutUpdated += (s, e) => Schedule();
-        LanguageChanged += () =>
-        {
-            queue.SafeEnqueue(() => { Apply(root); if (window != null) Apply(window); });
-        };
+        void OnLanguageChanged() => queue.SafeEnqueue(() => { Apply(root); if (window != null) Apply(window); });
+        LanguageChanged += OnLanguageChanged;
+        if (window != null) window.Closed += (s, e) => LanguageChanged -= OnLanguageChanged;
     }
 
     private static Microsoft.UI.Dispatching.DispatcherQueueTimer CreateTimer(Microsoft.UI.Dispatching.DispatcherQueue q, Action tick)

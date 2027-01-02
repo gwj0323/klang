@@ -86,6 +86,8 @@ public sealed class MetadataService
             if (!Enabled) { lock (_queued) _queued.Remove(t.Id); continue; }
             try
             {
+                // 刚被网易云限流：等它过去再查，不要接着撞，也不算这首歌失败
+                while (_blockedUntil - DateTime.UtcNow is { Ticks: > 0 } wait) await Task.Delay(wait);
                 await EnrichAsync(t);
             }
             catch { }
@@ -157,11 +159,21 @@ public sealed class MetadataService
         return score;
     }
 
-    private async Task<TrackItem?> FindMatchAsync(TrackItem t)
+    // 搜索失败（多半是 405 限流）后歇一分钟：快速连着切歌时，以前每经过一首都去搜，被限流了还接着发
+    private static readonly TimeSpan BlockTime = TimeSpan.FromMinutes(1);
+    private DateTime _blockedUntil;
+
+    /// <param name="byUser">用户主动要的（比如点开热评）：限流期间也试一次</param>
+    private async Task<TrackItem?> FindMatchAsync(TrackItem t, bool byUser = false)
     {
+        if (!byUser && DateTime.UtcNow < _blockedUntil) throw new InvalidOperationException("search paused");
         // 请求失败要抛出去：不能当成“没搜到”把歌曲标成已查过（网易云短时间搜太多会限流）
-        var results = await NeteaseService.Instance.TrySearchAsync(Keyword(t), 8)
-            ?? throw new InvalidOperationException("search failed");
+        var results = await NeteaseService.Instance.TrySearchAsync(Keyword(t), 8);
+        if (results == null)
+        {
+            _blockedUntil = DateTime.UtcNow + BlockTime;
+            throw new InvalidOperationException("search failed");
+        }
         return results.Select(c => (c, s: Score(t, c))).Where(x => x.s >= 60)
             .OrderByDescending(x => x.s).Select(x => x.c).FirstOrDefault();
     }
@@ -176,7 +188,7 @@ public sealed class MetadataService
     {
         if (t.IsOnline) return null;
         if (!string.IsNullOrEmpty(t.MetaNeteaseId)) return t.MetaNeteaseId;
-        var m = await FindMatchAsync(t);
+        var m = await FindMatchAsync(t, byUser: true);
         if (m == null) return null;
         t.MetaNeteaseId = m.CloudId;
         SaveLibraryOnUi();

@@ -389,7 +389,13 @@ public sealed partial class MainWindow : Window
             _desktopLyricWindow?.Close();
             _miniPlayerWindow?.Close();
             _taskbarPlayerWindow?.Close();
-            CrashReporter.Stop();   // 放在最后：退出过程中崩溃也算异常结束，下次启动会报告
+            CrashReporter.Stop();   // 退出过程中崩溃也算异常结束，下次启动会报告
+
+            // 该存的都存了，声音、托盘、媒体控件也都收掉了：到此直接结束进程。
+            // 走完 WinUI 自己的收尾反而危险：窗口没了以后，还没到点的定时器、等着网络或延时的操作接着执行，
+            // 只要有一个出错就没人能接住，进程在 CoreMessagingXP.dll 里崩溃（0xc000027b）。
+            // 后台分析 / AI 子进程靠输入管道断开自己退出，不受影响。
+            TerminateProcess(GetCurrentProcess(), 0);
         };
 
         ConfigureHorizon();
@@ -448,6 +454,8 @@ public sealed partial class MainWindow : Window
 
             // 后台：核对文件还在不在 → 增量扫描已添加的文件夹（没变的文件直接跳过）→ 开始监视文件夹变化
             _ = SyncLibraryInBackgroundAsync();
+
+            AudioEngineService.WarmUp(_currentTrack is { IsOnline: false } t0 ? t0.FilePath : null);
         }
         catch (Exception ex)
         {
@@ -527,6 +535,8 @@ public sealed partial class MainWindow : Window
     private const int MinWindowWidth = 800, MinWindowHeight = 560;   // 按 100% 缩放计
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool TerminateProcess(IntPtr process, uint exitCode);
 
     /// <summary>限制窗口能缩到多小，返回换算成物理像素的最小尺寸。屏幕本身更小时以屏幕为准。</summary>
     private SizeInt32 ApplyMinWindowSize()
@@ -869,6 +879,9 @@ public sealed partial class MainWindow : Window
         var cts = _metaCts = new System.Threading.CancellationTokenSource();
         try
         {
+            // 连着切歌时不用每首都联网查：在这首停下来了才查
+            await System.Threading.Tasks.Task.Delay(800, cts.Token);
+
             // 封面 / 专辑 / 歌手：补全成功后由 TrackEnriched 事件刷新界面
             if (MetadataService.NeedsEnrich(track))
                 await MetadataService.Instance.EnrichAsync(track);
@@ -969,7 +982,12 @@ public sealed partial class MainWindow : Window
                     var engine = AudioEngineService.Instance;
                     var inst = KaraokeSourceFor(track);
                     if (inst != null) { engine.Play(inst); _playingInstrumental = engine.HasSource; }
-                    if (!engine.HasSource) engine.Play(track.FilePath);
+                    if (!engine.HasSource)
+                    {
+                        await engine.PrepareAsync(track.FilePath);
+                        if (ct.IsCancellationRequested || seq != _playSeq || _currentTrack != track) return;
+                        engine.Play(track.FilePath);
+                    }
                     started = engine.IsPlaying;
                     if (started) _horizonPlayingTrack = track;
                     if (!engine.HasSource && engine.LastFileFailed)
